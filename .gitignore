@@ -1,0 +1,35 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+out/
+out-test/
+.turbo/
+.eslintcache
+
+# Environment & Secrets (Never Commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+secrets/
+credentials/
+
+# Local Databases, Profiles & Logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log*
+logs/
+browser-profile/
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+*.swp

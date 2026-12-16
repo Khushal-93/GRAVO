@@ -1,0 +1,19 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "src/shared/**/*",
+    "src/preload/index.d.ts",
+    "src/main/backend/**/*",
+    "src/renderer/src/services/gravoClient.ts",
+    "tests/**/*"
+  ],
+  "compilerOptions": {
+    "composite": false,
+    "outDir": "out-test",
+    "rootDir": ".",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "lib": ["ES2022", "DOM"]
+  }
+}
