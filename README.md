@@ -1,65 +1,94 @@
-# NEXUS AI
+# GRAVO AI
 
 **A hybrid, voice-first autonomous desktop AI assistant for Windows 11.**
 
-> **Project Status:** Specification & Architecture Phase (Pre-Implementation). No application code or dependencies have been installed yet.
+> **Project Status:** Active Development — Complete engineering documentation (`docs/`) plus the Electron + React + TypeScript desktop UI and Phase 2 secure IPC backend foundation (`GRAVO/`) are implemented and verified. Voice Engine, Moss Inference, Ollama fallback, persistent storage, and Windows PC automation are planned in upcoming phases.
 
 ---
 
 ## Product Overview
 
-**NEXUS AI** is designed as an intelligent computer operator rather than a conventional text chatbot. It combines low-latency voice interaction, persistent semantic memory, hybrid cloud/local inference, and deterministic policy-enforced execution to understand spoken intent, plan multi-step workflows, operate Windows 11 applications and browsers, verify outcomes, and recover from failures.
+**GRAVO AI** is designed as an intelligent desktop operator for Windows 11 rather than a conventional chatbot. It combines an Apple-inspired monochrome desktop interface, real-time particle visualization, strict Electron security boundaries, and a modular local backend planned to integrate LiveKit voice orchestration, Moss Inference & semantic retrieval, Ollama offline fallback, and policy-gated Windows/browser automation.
 
-### Core Capabilities
+### Implemented Today (`GRAVO/`)
 
-- **Voice-First Interaction:** Wake-word activation (`"Hey Nexus"`), voice activity detection (VAD), streaming speech-to-text (STT), natural turn detection, real-time interruption (barge-in) handling, and streaming text-to-speech (TTS).
-- **Moss Inference & Semantic Retrieval:** Mandatory integration with Moss (`moss/fastlane-1` and local-first `MossClient` semantic indexes) for low-latency conversational grounding and persistent context recall.
-- **Hybrid Cloud + Local Inference:** Cloud inference and semantic grounding via Moss Inference, paired with local **Ollama** fallback for offline resilience and privacy-sensitive local tasks.
-- **Autonomous Task Runtime:** Intent classification, multi-step task decomposition, explicit execution state machine, result verification, bounded retries, and failure recovery.
-- **Windows 11 Desktop & Browser Automation:** Separated execution workers using Python + Windows UI Automation (UIA) for native desktop control and Playwright for deterministic browser automation.
-- **Policy-Enforced Security:** Deterministic risk classification, non-bypassable human approval gates for sensitive actions, command/path allowlists, prompt-injection boundary controls, audit logging, and a global Emergency Stop.
+- **Electron Desktop Shell & Security:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP, navigation blocking, and frozen `window.gravo` preload bridge (`src/preload/index.ts`).
+- **Apple-Inspired Monochrome Interface:**
+  - Full-screen `GRAVO` typography intro sequence with blur transition and `prefers-reduced-motion` support (`IntroSequence.tsx`).
+  - Centered WebGL monochrome volumetric particle assistant (`ParticleAgent` / `VoiceOrb.tsx`).
+  - Minimal 5-item navigation (`Home`, `Conversations`, `Tasks`, `Memory`, `Settings`), `"Ask GRAVO anything..."` command bar (`Ctrl+K`), and collapsible recent drafts.
+- **Phase 2 Secure IPC Backend Foundation:**
+  - Typed IPC contracts (`src/shared/ipc.ts`) and strict runtime argument validation (`src/main/backend/validators.ts`).
+  - Modular main-process services (`AppInfoService`, `ProviderService`, `SystemStatusService`, `ConversationService`, `TaskService`, `ConfigService`).
+  - Structured, secret-redacting logger (`src/main/backend/logger.ts`) and 10 passing automated tests (`tests/`).
+
+### Planned Capabilities (`docs/`)
+
+- **Voice-First Interaction:** Wake-word activation, LiveKit Agents VAD, streaming STT/TTS, turn detection, and barge-in interruption.
+- **Moss Inference & Semantic Retrieval:** Mandatory cloud inference (`moss/fastlane-1`) and local-first `MossClient` semantic indexes.
+- **Hybrid Offline Fallback:** Local **Ollama** routing when offline or in local-only privacy mode.
+- **Autonomous Task Runtime & PC Control:** Multi-step planning, verification, Python + Windows UI Automation, Playwright browser automation, and code-enforced human approval gates.
 
 ---
 
 ## Architecture Overview
 
-NEXUS AI separates user interaction, reasoning/orchestration, security enforcement, and OS/browser execution into isolated processes:
-
 ```mermaid
 flowchart LR
-    User["User (Voice / UI)"] <-->|"Audio & UI Events"| Desktop["Electron Desktop App (React + TS)"]
-    Desktop <-->|"IPC / Local WebSocket"| Backend["Node.js Core Backend & Policy Engine"]
-    Backend <-->|"WebSocket / RPC"| Voice["Voice Worker (Python + LiveKit Agents)"]
-    Backend <-->|"Cloud HTTPS"| Moss["Moss Inference & Semantic Indexes"]
-    Backend <-->|"Local HTTP (Fallback)"| Ollama["Ollama Local Inference"]
-    Backend <-->|"Policy-Gated RPC"| PC["Desktop Automation Worker (Python + Win UIA)"]
-    Backend <-->|"Policy-Gated RPC"| Browser["Browser Worker (Node.js + Playwright)"]
-    Backend <-->|"SQL / Embeddings"| DB[("SQLite / PostgreSQL")]
+    UI["Electron Renderer (React + TS)"] <-->|"contextBridge (window.gravo) + Typed IPC"| Main["Electron Main Process & Backend Services"]
+    Main -.->|"Planned: Local WS / RPC"| Voice["Voice Worker (Python + LiveKit Agents)"]
+    Main -.->|"Planned: HTTPS"| Moss["Moss Inference & Semantic Indexes"]
+    Main -.->|"Planned: Local HTTP"| Ollama["Ollama Local Fallback"]
+    Main -.->|"Planned: Policy-Gated RPC"| PC["Desktop Worker (Python + Win UIA)"]
+    Main -.->|"Planned: Policy-Gated RPC"| Browser["Browser Worker (Node.js + Playwright)"]
 ```
+
+*(Solid lines represent implemented Electron IPC boundaries; dashed lines represent planned subsystems documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).)*
 
 ---
 
-## Proposed Technology Stack
+## Technology Stack
 
-| Layer | Proposed Technology | Notes |
+| Layer | Technology | Current Status |
 |---|---|---|
-| Desktop Shell | Electron | Windows 11 desktop container, global hotkeys, system tray, IPC bridge |
-| Frontend UI | React + TypeScript | Dark glassmorphic UI, voice orb, task timeline, approval modals |
-| Core Backend | Node.js + TypeScript | Agent orchestration, security policy engine, WebSocket hub, DB access |
-| Voice Framework | LiveKit Agents | Streaming audio pipeline, VAD, turn detection, barge-in cancellation |
-| Primary Cloud Inference & Retrieval | Moss Inference (`moss/fastlane-1`, `MossClient`) | Mandatory hackathon inference and low-latency semantic retrieval |
-| Local Fallback Inference | Ollama | Offline / local-only LLM fallback |
-| Desktop Automation | Python + Windows UI Automation | Native app control, screen inspection, restricted shell/file operations |
-| Browser Automation | Playwright | Isolated browser contexts, DOM inspection, web workflows |
-| Database | SQLite (default) / PostgreSQL (optional) | Persistent state, audit logs, task history, preference store |
-| Internal Communication | WebSocket + Electron IPC + Local JSON-RPC | Real-time streaming and worker isolation |
-| Monorepo & Package Management | Turborepo + PNPM | Workspace orchestration (Node.js packages) + Python virtualenvs for workers |
+| Desktop Application | Electron 44 | Implemented (`GRAVO/`) |
+| Frontend | React 19 + TypeScript 5.9 + Tailwind CSS + Lucide | Implemented (`GRAVO/`) |
+| Build & Tooling | Electron-Vite 6 + PNPM | Implemented (`GRAVO/`) |
+| IPC & Backend Core | Typed Electron IPC + Node Main Services | Implemented (Phase 2) |
+| Voice Framework | LiveKit Agents | Planned (Phase 3 / [docs/VOICE_ENGINE.md](docs/VOICE_ENGINE.md)) |
+| Primary Cloud AI & Retrieval | Moss Inference (`moss/fastlane-1`, `MossClient`) | Planned ([docs/MOSS_INTEGRATION.md](docs/MOSS_INTEGRATION.md)) |
+| Local Fallback Inference | Ollama | Planned ([docs/MOSS_INTEGRATION.md](docs/MOSS_INTEGRATION.md)) |
+| Desktop & Browser Automation | Python + Windows UIA / Playwright | Planned ([docs/PC_AUTOMATION.md](docs/PC_AUTOMATION.md)) |
+| Persistent Database | SQLite (default) / PostgreSQL (optional) | Planned ([docs/DATABASE.md](docs/DATABASE.md)) |
+
+---
+
+## Quick Start (`GRAVO/`)
+
+- **Target OS:** Windows 11 (64-bit)
+- **Prerequisites:** Node.js 22+, PNPM 11+
+
+```bash
+cd GRAVO
+pnpm install
+pnpm dev
+```
+
+### Verification Commands
+
+```bash
+cd GRAVO
+pnpm lint
+pnpm test
+pnpm typecheck
+pnpm build
+```
 
 ---
 
 ## Documentation Index
 
-Start with [docs/INDEX.md](docs/INDEX.md) for the full navigation map, or jump directly to a specification:
+Start with [docs/INDEX.md](docs/INDEX.md) for the full navigation map, or open any specification directly:
 
 | Document | Focus |
 |---|---|
@@ -73,7 +102,7 @@ Start with [docs/INDEX.md](docs/INDEX.md) for the full navigation map, or jump d
 | [08. Security Architecture](docs/SECURITY.md) | Threat model, policy engine, risk tiers, human approvals, emergency stop |
 | [09. Database Design](docs/DATABASE.md) | ER diagrams, schema, indexing, retention, migrations |
 | [10. API Specification](docs/API_SPECIFICATION.md) | IPC, WebSocket events, adapter interfaces, error contracts |
-| [11. UI/UX Guidelines](docs/UI_UX_GUIDELINES.md) | Visual design system, voice orb, task panel, approval dialogs |
+| [11. UI/UX Guidelines](docs/UI_UX_GUIDELINES.md) | Interface architecture, flows, dialogs, accessibility |
 | [12. Development Roadmap](docs/DEVELOPMENT_ROADMAP.md) | 14 testable milestones from foundation to hackathon demo |
 | [13. Testing Strategy](docs/TESTING_STRATEGY.md) | Unit, integration, voice, agent, automation, and security tests |
 | [14. Benchmarks](docs/BENCHMARKS.md) | Latency & reliability metrics, methodology, targets vs. measured |
@@ -85,33 +114,12 @@ Start with [docs/INDEX.md](docs/INDEX.md) for the full navigation map, or jump d
 
 ---
 
-## Development Setup (Placeholder)
-
-> **Note:** Implementation has not started. The commands below represent the planned post-approval workspace layout and are non-executable until Milestone 1 is implemented.
-
-- **Target OS:** Windows 11 (64-bit)
-- **Planned Prerequisites:** Node.js LTS, PNPM, Python 3.11+, Ollama (for offline fallback), Moss Portal credentials (`MOSS_PROJECT_ID`, `MOSS_PROJECT_KEY`), LiveKit credentials/server (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
-- **Planned Setup Steps:**
-  1. Clone repository and install JS/TS workspace dependencies via `pnpm install`.
-  2. Provision Python virtual environments for `services/voice-worker` and `services/desktop-worker`.
-  3. Configure `.env` from `.env.example` (never commit secrets).
-  4. Initialize local database migrations and launch development processes via Turborepo.
-
----
-
 ## Security Notice
 
-NEXUS AI operates on a live Windows desktop with file, terminal, application, and browser capabilities. **AI model prompts are never treated as a security boundary.** All tool invocations are mediated by a deterministic Policy & Permission Engine implemented in application code, enforcing:
+**GRAVO AI** never treats AI prompts as a security boundary. All critical restrictions are enforced in application code:
 
-- Explicit human-in-the-loop approval for `HIGH` and `CRITICAL` risk actions.
-- Path allowlists/denylists and command restrictions outside the LLM.
-- Untrusted content tagging to mitigate indirect prompt injection from screens, files, and web pages.
-- Always-available Emergency Stop (`Ctrl+Shift+Esc` / UI kill switch) and immutable audit logging.
+- Strict Electron `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, and allowlisted IPC validation in the main process.
+- No unrestricted filesystem, environment variable, or arbitrary shell command exposure to the renderer.
+- Planned desktop/browser execution layers require deterministic risk classification, human-in-the-loop approval for `HIGH`/`CRITICAL` actions, secret scrubbing, and an always-available Emergency Stop.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the complete threat model and enforcement design.
-
----
-
-## Roadmap Summary
-
-Development is structured into **14 independently testable milestones**, progressing from monorepo foundation and Electron shell through Voice Engine, Moss Integration, Hybrid Inference, Memory, Desktop/Browser Automation, Agent Runtime, Security hardening, UI integration, Benchmarking, Windows packaging, and Hackathon Demo readiness. See [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
+See [docs/SECURITY.md](docs/SECURITY.md) for the complete security architecture.

@@ -1,6 +1,6 @@
-# gravo
+# GRAVO AI
 
-An Electron application with React and TypeScript
+Desktop application built with Electron, React, TypeScript, and a secure typed IPC backend foundation.
 
 ## Recommended IDE Setup
 
@@ -8,27 +8,34 @@ An Electron application with React and TypeScript
 
 ## Project Setup
 
-### Install
-
 ```bash
-$ pnpm install
+pnpm install
 ```
 
 ### Development
 
 ```bash
-$ pnpm dev
+pnpm dev
 ```
 
-### Build
+### Verification
 
 ```bash
-# For windows
-$ pnpm build:win
+pnpm lint
+pnpm test
+pnpm typecheck
+pnpm build
+```
 
-# For macOS
-$ pnpm build:mac
+### Packaging
 
-# For Linux
-$ pnpm build:linux
+```bash
+# Windows
+pnpm build:win
+
+# macOS
+pnpm build:mac
+
+# Linux
+pnpm build:linux
 ```
