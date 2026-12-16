@@ -3,7 +3,9 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { createBackendServices } from './backend'
+import { loadMainEnvironment } from './backend/envLoader'
 import { registerIpcHandlers } from './backend/ipcRouter'
+import { createAppLogger } from './backend/logger'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -55,7 +57,16 @@ function createWindow(): void {
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.gravo.desktop')
 
+  const logger = createAppLogger({ isDev: is.dev })
+  loadMainEnvironment({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    cwd: process.cwd(),
+    logger
+  })
+
   const backendServices = createBackendServices({
+    logger,
     runtimeEnv: {
       appName: 'GRAVO',
       appVersion: app.getVersion(),

@@ -4,14 +4,16 @@ export const INITIAL_PROVIDERS: readonly ProviderStatusItem[] = [
   {
     id: 'moss',
     name: 'Moss Inference',
-    role: 'Cloud inference and semantic memory',
+    role: 'Primary cloud inference',
+    model: 'moss/fastlane-1',
     status: 'Not Connected'
   },
   {
     id: 'ollama',
     name: 'Ollama',
     role: 'Local offline fallback',
-    status: 'Not Connected'
+    model: 'qwen2.5-coder:7b',
+    status: 'Standby (Fallback)'
   }
 ]
 

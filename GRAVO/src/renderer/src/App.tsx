@@ -9,6 +9,7 @@ import { DEFAULT_PREFERENCES, INITIAL_PROVIDERS } from './data/initialState'
 import { gravoClient } from './services/gravoClient'
 import type {
   AssistantVisualState,
+  LatestAiReply,
   LocalCommandDraft,
   NavSection,
   UiPreferences
@@ -21,10 +22,12 @@ function App(): JSX.Element {
     return prefersReduced ? 'revealing' : 'black'
   })
   const [activeSection, setActiveSection] = useState<NavSection>('home')
-  // Calm idle visual until real voice/inference backends are integrated.
+  // Calm idle visual until real voice integration is implemented.
   const [assistantState] = useState<AssistantVisualState>('idle')
   const [preferences, setPreferences] = useState<UiPreferences>(DEFAULT_PREFERENCES)
   const [drafts, setDrafts] = useState<LocalCommandDraft[]>([])
+  const [latestReply, setLatestReply] = useState<LatestAiReply | null>(null)
+  const [isSubmittingPrompt, setIsSubmittingPrompt] = useState(false)
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
   const [taskStatus, setTaskStatus] = useState<TaskRuntimeStatus | null>(null)
   const [backendLoadState, setBackendLoadState] = useState<'loading' | 'connected' | 'error'>(
@@ -114,26 +117,46 @@ function App(): JSX.Element {
   }, [loadBackendState])
 
   const handleSubmitCommand = async (text: string): Promise<CommandSubmitOutcome> => {
-    const saveRes = await gravoClient.saveDraft(text)
-    if (!saveRes.ok) {
-      return { ok: false, message: saveRes.error.message }
+    if (isSubmittingPrompt) {
+      return { ok: false, message: 'A request is already in progress.' }
     }
 
-    setDrafts((prev) => [saveRes.data, ...prev])
-    const promptRes = await gravoClient.sendPrompt(text)
-    if (!promptRes.ok) {
-      return {
-        ok: true,
-        message: `Saved locally. ${promptRes.error.message}`
+    setIsSubmittingPrompt(true)
+    setBackendError(null)
+
+    try {
+      const promptRes = await gravoClient.sendPrompt(text)
+      if (!promptRes.ok) {
+        return {
+          ok: false,
+          message: promptRes.error.message
+        }
       }
+
+      setLatestReply(promptRes.data)
+
+      const [draftsRes, statusRes] = await Promise.all([
+        gravoClient.listDrafts(),
+        gravoClient.getSystemStatus()
+      ])
+      if (draftsRes.ok) {
+        setDrafts([...draftsRes.data])
+      }
+      if (statusRes.ok) {
+        setSystemStatus(statusRes.data)
+      }
+
+      return { ok: true }
+    } finally {
+      setIsSubmittingPrompt(false)
     }
-    return { ok: true, message: 'Saved locally.' }
   }
 
   const handleClearDrafts = async (): Promise<void> => {
     const res = await gravoClient.clearDrafts()
     if (res.ok) {
       setDrafts([])
+      setLatestReply(null)
     } else {
       setBackendError(res.error.message)
     }
@@ -174,8 +197,11 @@ function App(): JSX.Element {
               <DashboardView
                 assistantState={assistantState}
                 reducedMotion={preferences.reducedMotion}
+                isSubmittingPrompt={isSubmittingPrompt}
+                latestReply={latestReply}
                 drafts={drafts}
                 backendError={backendError}
+                onDismissReply={() => setLatestReply(null)}
                 onSubmitCommand={handleSubmitCommand}
                 onNavigate={setActiveSection}
               />

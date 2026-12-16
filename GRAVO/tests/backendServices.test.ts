@@ -25,7 +25,8 @@ function createTestServices(logSink?: (record: LogRecord) => void): BackendServi
       nodeVersion: '22.17.1',
       getUptimeSeconds: () => 12.4
     },
-    logger
+    logger,
+    mossCredentials: () => ({ projectId: undefined, projectKey: undefined })
   })
 }
 
@@ -58,7 +59,7 @@ test('system and provider services report real metadata and honest Not Connected
       data.providers.map((p) => [p.id, p.statusLabel]),
       [
         ['moss', 'Not Connected'],
-        ['ollama', 'Not Connected']
+        ['ollama', 'Standby (Fallback)']
       ]
     )
   }
@@ -78,7 +79,7 @@ test('conversation and task services return honest unavailable / not implemented
   })
   assert.equal(promptRes.ok, false)
   if (!promptRes.ok) {
-    assert.equal(promptRes.error.code, 'PROVIDER_UNAVAILABLE')
+    assert.equal(promptRes.error.code, 'UNAUTHORIZED')
   }
 
   const taskStatusRes = await handlers[GRAVO_IPC_CHANNELS.TASKS_GET_STATUS]()
@@ -135,4 +136,13 @@ test('AppLogger redacts secrets and suppresses debug logs in production mode', (
   assert.equal(prodLogs[0].meta?.['token'], '[REDACTED]')
   assert.equal(prodLogs[0].meta?.['prompt'], '[REDACTED]')
   assert.equal(prodLogs[0].meta?.['safeField'], 'visible')
+
+  const patternLogs: LogRecord[] = []
+  const patternLogger = createAppLogger({ isDev: false, sink: (r) => patternLogs.push(r) })
+  patternLogger.error('moss', 'Request failed', {
+    error: new Error('Bearer secret_id:secret_key rejected MOSS_PROJECT_KEY=abc123')
+  })
+  const errObj = patternLogs[0].meta?.['error'] as { message: string }
+  assert.equal(errObj.message.includes('secret_id'), false)
+  assert.equal(errObj.message.includes('abc123'), false)
 })

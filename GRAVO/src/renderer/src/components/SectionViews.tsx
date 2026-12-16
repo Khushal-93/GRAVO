@@ -41,7 +41,7 @@ export function ConversationsView({
     <div className="ap-page">
       <PageHeader
         title="Conversations"
-        subtitle="Session command drafts managed by the local backend."
+        subtitle="Session prompt history managed by the local backend."
         action={
           <>
             {drafts.length > 0 && (
@@ -66,6 +66,7 @@ export function ConversationsView({
             <div key={draft.id} className="ap-row">
               <div className="ap-row__main">
                 <span className="ap-row__title">{draft.text}</span>
+                {draft.replyText && <span className="ap-row__reply">{draft.replyText}</span>}
                 <span className="ap-row__sub">{draft.statusLabel}</span>
               </div>
               <span className="ap-row__meta">{draft.createdAt}</span>

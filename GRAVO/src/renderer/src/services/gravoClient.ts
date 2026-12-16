@@ -6,6 +6,7 @@ import type {
   GravoConfig,
   IpcResult,
   ProviderRegistryStatus,
+  SendPromptResponse,
   SystemStatus,
   TaskRuntimeStatus,
   UpdateConfigRequest
@@ -44,7 +45,7 @@ export interface GravoClient {
   listDrafts(): Promise<IpcResult<readonly ConversationDraftRecord[]>>
   saveDraft(text: string): Promise<IpcResult<ConversationDraftRecord>>
   clearDrafts(): Promise<IpcResult<{ clearedCount: number }>>
-  sendPrompt(prompt: string): Promise<IpcResult<never>>
+  sendPrompt(prompt: string): Promise<IpcResult<SendPromptResponse>>
   getTaskStatus(): Promise<IpcResult<TaskRuntimeStatus>>
   createTask(req: CreateTaskRequest): Promise<IpcResult<never>>
   getConfig(): Promise<IpcResult<GravoConfig>>

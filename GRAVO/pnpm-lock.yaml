@@ -17,6 +17,9 @@ importers:
       '@fontsource-variable/inter':
         specifier: ^5.3.2
         version: 5.3.2
+      '@moss-js/moss':
+        specifier: ^1.29.0
+        version: 1.29.0
       electron-updater:
         specifier: ^6.8.9
         version: 6.8.11(supports-color@7.2.0)
@@ -353,6 +356,46 @@ packages:
   '@malept/flatpak-bundler@0.4.0':
     resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
     engines: {node: '>= 10.0.0'}
+
+  '@moss-js/moss-core-darwin-arm64@0.41.0':
+    resolution: {integrity: sha512-sSUXvbVyw4fl7ruQf+Qtv8X9ykeSshrRdFP6jhfQACZePUdyqXxAGEbqbS7LL76zRbw4OnnNfHshHp2S1P2i8A==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@moss-js/moss-core-darwin-x64@0.41.0':
+    resolution: {integrity: sha512-nl9U5UvMjvmnCqTf7ICoL/GAoJ/XAzf55fFeySKWH8nufR+40PKyUnc2jXpgsgcintYaUFvTU0DGhhLwk0H/Zg==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@moss-js/moss-core-linux-arm64-gnu@0.41.0':
+    resolution: {integrity: sha512-iJnM2gsRo5wvlXWf+fYAVtcHLKpfoS3ricGgQAwjnZwqnQ8zie0S/sLL/LEB2L1ftEVcx9fr7RK6XMooaNQtYg==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@moss-js/moss-core-linux-x64-gnu@0.41.0':
+    resolution: {integrity: sha512-gko4MVYjdLXDxmn8uOuBbhT2wVCLiYhpFwnLEqrJFldwxWMCJjnEKeDKQJyifzU8HmFVihIiTPcnPf8u6MT9jQ==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@moss-js/moss-core-win32-x64-msvc@0.41.0':
+    resolution: {integrity: sha512-nzU9xD/aZ7wnxWOH9L7Z2iuBdpCH2004VQgpZdy9MLRC557ylZ5JmHZraBE5GtB996DeBAleH9f+v+mgwUxuEw==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [win32]
+
+  '@moss-js/moss-core@0.41.0':
+    resolution: {integrity: sha512-fESIrO18cdTk8x9vAlUDK02t1ZbfJEZYrhfI8TmGPweUipjG9/KcNrm8FKKZVyiD0q+3m4AyxiO9G6MrzM00cg==}
+    engines: {node: '>=20'}
+
+  '@moss-js/moss@1.29.0':
+    resolution: {integrity: sha512-Ih007QvgRpN+47Ao47ssZ+Hs2cJ2/8BkegWEX4p02pV/ng4lpXeDI6c2vr0WxPAopFNu5gv9edq3OF0P6UplbA==}
+    engines: {node: '>=20.4'}
 
   '@napi-rs/wasm-runtime@1.2.6':
     resolution: {integrity: sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==}
@@ -3015,6 +3058,33 @@ snapshots:
       tmp-promise: 3.0.3
     transitivePeerDependencies:
       - supports-color
+
+  '@moss-js/moss-core-darwin-arm64@0.41.0':
+    optional: true
+
+  '@moss-js/moss-core-darwin-x64@0.41.0':
+    optional: true
+
+  '@moss-js/moss-core-linux-arm64-gnu@0.41.0':
+    optional: true
+
+  '@moss-js/moss-core-linux-x64-gnu@0.41.0':
+    optional: true
+
+  '@moss-js/moss-core-win32-x64-msvc@0.41.0':
+    optional: true
+
+  '@moss-js/moss-core@0.41.0':
+    optionalDependencies:
+      '@moss-js/moss-core-darwin-arm64': 0.41.0
+      '@moss-js/moss-core-darwin-x64': 0.41.0
+      '@moss-js/moss-core-linux-arm64-gnu': 0.41.0
+      '@moss-js/moss-core-linux-x64-gnu': 0.41.0
+      '@moss-js/moss-core-win32-x64-msvc': 0.41.0
+
+  '@moss-js/moss@1.29.0':
+    dependencies:
+      '@moss-js/moss-core': 0.41.0
 
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)':
     dependencies:

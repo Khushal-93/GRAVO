@@ -18,15 +18,22 @@ export interface AppLogger {
 const SENSITIVE_KEY_PATTERN =
   /(secret|token|key|password|passphrase|auth|cookie|credential|env|prompt|text|body)/i
 
+function redactKnownPatterns(input: string): string {
+  return input
+    .replace(/Bearer\s+[A-Za-z0-9._:-]+/gi, 'Bearer [REDACTED]')
+    .replace(/MOSS_PROJECT_(?:ID|KEY)=[^\s"']+/gi, 'MOSS_PROJECT_SECRET=[REDACTED]')
+}
+
 function sanitizeValue(key: string, value: unknown): unknown {
   if (SENSITIVE_KEY_PATTERN.test(key)) {
     return '[REDACTED]'
   }
   if (value instanceof Error) {
-    return { name: value.name, message: value.message }
+    return { name: value.name, message: redactKnownPatterns(value.message) }
   }
-  if (typeof value === 'string' && value.length > 200) {
-    return `${value.slice(0, 200)}...`
+  if (typeof value === 'string') {
+    const scrubbed = redactKnownPatterns(value)
+    return scrubbed.length > 200 ? `${scrubbed.slice(0, 200)}...` : scrubbed
   }
   if (Array.isArray(value)) {
     return value.slice(0, 20).map((item) => sanitizeValue(key, item))

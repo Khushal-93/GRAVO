@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react'
-import { ArrowUp, Mic } from 'lucide-react'
+import { ArrowUp, Loader2, Mic } from 'lucide-react'
 
 export interface CommandSubmitOutcome {
   ok: boolean
-  message: string
+  message?: string
 }
 
 interface CommandBarProps {
+  isSubmitting: boolean
   onSubmitCommand: (commandText: string) => Promise<CommandSubmitOutcome>
 }
 
-export function CommandBar({ onSubmitCommand }: CommandBarProps): JSX.Element {
+export function CommandBar({ isSubmitting, onSubmitCommand }: CommandBarProps): JSX.Element {
   const [inputValue, setInputValue] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const inFlightRef = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -30,16 +31,19 @@ export function CommandBar({ onSubmitCommand }: CommandBarProps): JSX.Element {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     const trimmed = inputValue.trim()
-    if (!trimmed || submitting) return
+    if (!trimmed || isSubmitting || inFlightRef.current) return
 
-    setSubmitting(true)
-    const outcome = await onSubmitCommand(trimmed)
-    setSubmitting(false)
-
-    if (outcome.ok) {
-      setInputValue('')
+    inFlightRef.current = true
+    setNotice(null)
+    try {
+      const outcome = await onSubmitCommand(trimmed)
+      if (outcome.ok) {
+        setInputValue('')
+      }
+      setNotice(outcome.message ?? null)
+    } finally {
+      inFlightRef.current = false
     }
-    setNotice(outcome.message)
   }
 
   const handleMicClick = (): void => {
@@ -60,23 +64,27 @@ export function CommandBar({ onSubmitCommand }: CommandBarProps): JSX.Element {
           placeholder="Ask GRAVO anything..."
           aria-label="Ask GRAVO anything"
           maxLength={400}
-          disabled={submitting}
+          disabled={isSubmitting}
         />
 
         <div className="ap-command-actions">
-          {!hasText && (
+          {!hasText && !isSubmitting && (
             <kbd className="ap-shortcut-hint" aria-hidden="true">
               Ctrl K
             </kbd>
           )}
-          {hasText && (
+          {(hasText || isSubmitting) && (
             <button
               type="submit"
               className="ap-send-btn"
-              aria-label="Save command draft"
-              disabled={submitting}
+              aria-label={isSubmitting ? 'Awaiting response' : 'Send prompt'}
+              disabled={isSubmitting || !hasText}
             >
-              <ArrowUp size={15} strokeWidth={1.85} />
+              {isSubmitting ? (
+                <Loader2 size={15} strokeWidth={1.85} className="ap-spin" />
+              ) : (
+                <ArrowUp size={15} strokeWidth={1.85} />
+              )}
             </button>
           )}
           <button

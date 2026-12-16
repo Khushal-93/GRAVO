@@ -18,6 +18,7 @@ export type IpcErrorCode =
   | 'INVALID_ARGUMENT'
   | 'NOT_IMPLEMENTED'
   | 'PROVIDER_UNAVAILABLE'
+  | 'RATE_LIMITED'
   | 'UNAUTHORIZED'
   | 'INTERNAL_ERROR'
 
@@ -37,19 +38,22 @@ export interface AppInfo {
   isPackaged: boolean
 }
 
-export type ProviderConnectionState = 'not_connected' | 'unavailable'
+export type AiProviderId = 'moss' | 'ollama'
+
+export type ProviderConnectionState = 'configured' | 'connected' | 'not_connected' | 'unavailable'
 
 export interface ProviderStatusEntry {
-  id: 'moss' | 'ollama'
+  id: AiProviderId
   name: string
   role: string
+  model: string
   connectionState: ProviderConnectionState
-  statusLabel: 'Not Connected'
+  statusLabel: string
 }
 
 export interface ProviderRegistryStatus {
   overallState: ProviderConnectionState
-  activeProviderId: null
+  activeProviderId: AiProviderId | null
   providers: readonly ProviderStatusEntry[]
 }
 
@@ -69,6 +73,11 @@ export interface SystemStatus {
 export interface ConversationDraftRecord {
   id: string
   text: string
+  replyText?: string
+  providerId?: AiProviderId
+  providerName?: string
+  model?: string
+  fallbackUsed?: boolean
   createdAt: string
   statusLabel: string
 }
@@ -79,6 +88,18 @@ export interface SaveDraftRequest {
 
 export interface SendPromptRequest {
   prompt: string
+}
+
+export interface SendPromptResponse {
+  id: string
+  prompt: string
+  replyText: string
+  providerId: AiProviderId
+  providerName: 'Moss Inference' | 'Ollama'
+  model: string
+  fallbackUsed: boolean
+  fallbackReason?: string
+  createdAt: string
 }
 
 export interface TaskRuntimeStatus {
@@ -113,7 +134,7 @@ export interface GravoBridgeApi {
     listDrafts: () => Promise<IpcResult<readonly ConversationDraftRecord[]>>
     saveDraft: (req: SaveDraftRequest) => Promise<IpcResult<ConversationDraftRecord>>
     clearDrafts: () => Promise<IpcResult<{ clearedCount: number }>>
-    sendPrompt: (req: SendPromptRequest) => Promise<IpcResult<never>>
+    sendPrompt: (req: SendPromptRequest) => Promise<IpcResult<SendPromptResponse>>
   }
   tasks: {
     getStatus: () => Promise<IpcResult<TaskRuntimeStatus>>

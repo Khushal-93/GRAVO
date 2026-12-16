@@ -12,6 +12,7 @@ import {
   type GravoConfig,
   type IpcResult,
   type ProviderRegistryStatus,
+  type SendPromptResponse,
   type SystemStatus,
   type TaskRuntimeStatus
 } from '../src/shared/ipc'
@@ -27,7 +28,28 @@ function createSimulatedBridge(): GravoBridgeApi {
       nodeVersion: '22.17.1',
       getUptimeSeconds: () => 5
     },
-    logger: createAppLogger({ isDev: true, sink: () => {} })
+    logger: createAppLogger({ isDev: true, sink: () => {} }),
+    mossCredentials: () => ({ projectId: 'test-id', projectKey: 'test-key' }),
+    mossClientFactory: () => ({
+      responses: {
+        async create(params) {
+          return {
+            id: 'resp_test',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            model: 'moss/fastlane-1',
+            output: [],
+            output_text: `Mock reply to: ${String(params.input)}`,
+            usage: null,
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            metadata: null
+          }
+        }
+      }
+    })
   })
   const handlers = createIpcHandlers(services)
 
@@ -59,7 +81,9 @@ function createSimulatedBridge(): GravoBridgeApi {
           IpcResult<{ clearedCount: number }>
         >,
       sendPrompt: (req) =>
-        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT](req) as Promise<IpcResult<never>>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT](req) as Promise<
+          IpcResult<SendPromptResponse>
+        >
     },
     tasks: {
       getStatus: () =>
@@ -82,17 +106,24 @@ test('gravoClient communicates end-to-end with backend IPC handlers', async () =
   assert.equal(statusRes.ok, true)
   if (statusRes.ok) {
     assert.equal(statusRes.data.backendAvailable, true)
-    assert.equal(statusRes.data.providerConnectionState, 'not_connected')
+    assert.equal(statusRes.data.providerConnectionState, 'configured')
   }
 
   const saved = await client.saveDraft('Hello GRAVO')
   assert.equal(saved.ok, true)
 
+  const promptRes = await client.sendPrompt('Ping')
+  assert.equal(promptRes.ok, true)
+  if (promptRes.ok) {
+    assert.equal(promptRes.data.providerId, 'moss')
+    assert.equal(promptRes.data.replyText, 'Mock reply to: Ping')
+  }
+
   const list = await client.listDrafts()
   assert.equal(list.ok, true)
   if (list.ok) {
-    assert.equal(list.data.length, 1)
-    assert.equal(list.data[0].text, 'Hello GRAVO')
+    assert.equal(list.data.length, 2)
+    assert.equal(list.data[0].text, 'Ping')
   }
 
   const updatedCfg = await client.updateConfig({ reducedMotion: true })

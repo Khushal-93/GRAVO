@@ -94,13 +94,17 @@ export function createIpcHandlers(
 
     [GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT]: wrap(
       GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT,
-      (payload) => {
+      async (payload) => {
         const validation = validateSendPromptRequest(payload)
         if (!validation.ok) {
           logger.warn('ipc', 'Invalid sendPrompt payload', { reason: validation.message })
           return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
         }
-        return errResult(conversations.sendPrompt(validation.value.prompt))
+        const outcome = await conversations.sendPrompt(validation.value.prompt)
+        if (!outcome.ok) {
+          return errResult(outcome.error)
+        }
+        return okResult(outcome.data)
       }
     ),
 
