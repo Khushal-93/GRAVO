@@ -1,11 +1,118 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  ipcMain,
+  MessageChannelMain,
+  session,
+  utilityProcess,
+  type MediaAccessPermissionRequest
+} from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { createBackendServices } from './backend'
+import { createBackendServices, type BackendServices } from './backend'
 import { loadMainEnvironment } from './backend/envLoader'
 import { registerIpcHandlers } from './backend/ipcRouter'
 import { createAppLogger } from './backend/logger'
+import {
+  evaluateMediaPermissionCheck,
+  evaluateMediaPermissionRequest
+} from './backend/security/mediaPermissions'
+import { resolveDefaultSttModelDir } from './voice/sttModelManager'
+import { GRAVO_VOICE_EVENT_CHANNELS } from '../shared/ipc'
+
+let mainWindowRef: BrowserWindow | null = null
+let backendServicesRef: BackendServices | null = null
+
+function resolveSileroVadModelPath(): string | null {
+  const candidates = [
+    join(app.getAppPath(), 'resources/voice/vad/silero_vad.onnx'),
+    join(process.resourcesPath, 'app.asar.unpacked/resources/voice/vad/silero_vad.onnx'),
+    join(process.resourcesPath, 'resources/voice/vad/silero_vad.onnx'),
+    join(process.cwd(), 'resources/voice/vad/silero_vad.onnx')
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function getDevServerOrigin(): string | null {
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!is.dev || !devUrl) return null
+  try {
+    return new URL(devUrl).origin
+  } catch {
+    return null
+  }
+}
+
+function configureMediaPermissions(services: BackendServices): void {
+  const devServerOrigin = getDevServerOrigin()
+  const ses = session.defaultSession
+
+  ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    const allowed = evaluateMediaPermissionCheck(
+      {
+        webContentsId: webContents?.id ?? null,
+        permission,
+        requestingOrigin,
+        mediaType: details.mediaType,
+        isMainFrame: details.isMainFrame
+      },
+      {
+        isDev: is.dev,
+        devServerOrigin,
+        expectedWebContentsId: mainWindowRef?.webContents.id ?? -1,
+        isUserInitiatedAudioActive: () => services.voice.isMediaAccessAllowed()
+      }
+    )
+    if (permission === 'media') {
+      services.logger.debug('security', 'Stage media_permission_check', {
+        stage: 'media_permission_check',
+        ok: allowed,
+        mediaType: details.mediaType ?? 'unknown'
+      })
+    }
+    return allowed
+  })
+
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const mediaDetails = details as MediaAccessPermissionRequest
+    const allowed = evaluateMediaPermissionRequest(
+      {
+        webContentsId: webContents.id,
+        permission,
+        requestingUrl: details.requestingUrl,
+        mediaTypes: mediaDetails.mediaTypes,
+        isMainFrame: details.isMainFrame
+      },
+      {
+        isDev: is.dev,
+        devServerOrigin,
+        expectedWebContentsId: mainWindowRef?.webContents.id ?? -1,
+        isUserInitiatedAudioActive: () => services.voice.isMediaAccessAllowed()
+      }
+    )
+    if (permission === 'media') {
+      services.logger.info('security', 'Stage media_permission_request', {
+        stage: 'media_permission_request',
+        ok: allowed,
+        mediaTypes: mediaDetails.mediaTypes
+      })
+    } else if (!allowed) {
+      services.logger.warn('security', 'Denied permission request', {
+        permission,
+        mediaTypes: mediaDetails.mediaTypes
+      })
+    }
+    callback(allowed)
+  })
+}
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -26,6 +133,15 @@ function createWindow(): void {
       webSecurity: true,
       allowRunningInsecureContent: false
     }
+  })
+
+  mainWindowRef = mainWindow
+
+  mainWindow.on('closed', () => {
+    if (mainWindowRef === mainWindow) {
+      mainWindowRef = null
+    }
+    backendServicesRef?.voice.shutdown()
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -65,6 +181,11 @@ app.whenReady().then(() => {
     logger
   })
 
+  const voiceModelPath = resolveSileroVadModelPath()
+  if (!voiceModelPath) {
+    logger.warn('voice', 'Silero VAD model file not found at startup')
+  }
+
   const backendServices = createBackendServices({
     logger,
     runtimeEnv: {
@@ -80,9 +201,38 @@ app.whenReady().then(() => {
       chromeVersion: process.versions.chrome,
       nodeVersion: process.versions.node,
       getUptimeSeconds: () => process.uptime()
+    },
+    voiceModelPath,
+    voiceSttModelDir: resolveDefaultSttModelDir(app.getPath('appData')),
+    voiceWorkerFactory: () =>
+      utilityProcess.fork(join(__dirname, './voiceWorker.js'), [], {
+        serviceName: 'gravo-voice-vad'
+      }),
+    voiceChannelFactory: () => new MessageChannelMain(),
+    onVoiceStateChanged: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.STATE_CHANGED, event)
+      }
+    },
+    onVoiceVadEvent: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.VAD_EVENT, event)
+      }
+    },
+    onVoiceTranscript: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.STT_RESULT, event)
+      }
+    },
+    onVoiceTurnCompleted: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TURN_COMPLETED, event)
+      }
     }
   })
 
+  backendServicesRef = backendServices
+  configureMediaPermissions(backendServices)
   registerIpcHandlers(ipcMain, backendServices)
 
   app.on('browser-window-created', (_, window) => {
@@ -96,7 +246,12 @@ app.whenReady().then(() => {
   })
 })
 
+app.on('before-quit', () => {
+  backendServicesRef?.voice.shutdown()
+})
+
 app.on('window-all-closed', () => {
+  backendServicesRef?.voice.shutdown()
   if (process.platform !== 'darwin') {
     app.quit()
   }

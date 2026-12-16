@@ -4,7 +4,12 @@
     "src/shared/**/*",
     "src/preload/index.d.ts",
     "src/main/backend/**/*",
+    "src/main/voice/voiceActivityService.ts",
+    "src/main/voice/audioDiagnostics.ts",
+    "src/main/voice/sttModelManager.ts",
+    "src/main/voice/speechRecognitionProvider.ts",
     "src/renderer/src/services/gravoClient.ts",
+    "src/renderer/src/voice/audioCaptureController.ts",
     "tests/**/*"
   ],
   "compilerOptions": {

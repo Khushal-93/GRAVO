@@ -1,42 +1,52 @@
 import { useState, type JSX } from 'react'
-import { ChevronDown, ChevronRight, Settings, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Settings, Trash2 } from 'lucide-react'
+import type { VoiceProcessingStage, VoiceSessionState } from '../../../shared/voice'
+import { ChatThread } from './ChatThread'
 import { CommandBar, type CommandSubmitOutcome } from './CommandBar'
 import { VoiceOrb } from './VoiceOrb'
-import type {
-  AssistantVisualState,
-  LatestAiReply,
-  LocalCommandDraft,
-  NavSection
-} from '../types/gravo'
+import type { AssistantVisualState, LocalCommandDraft, NavSection } from '../types/gravo'
 
 interface DashboardViewProps {
   assistantState: AssistantVisualState
+  audioLevel: number
+  voiceState: VoiceSessionState
+  voiceProcessingStage: VoiceProcessingStage
+  voiceNotice: string | null
   reducedMotion: boolean
   isSubmittingPrompt: boolean
-  latestReply: LatestAiReply | null
+  pendingPrompt: string | null
   drafts: readonly LocalCommandDraft[]
   backendError: string | null
-  onDismissReply: () => void
+  onClearHistory: () => Promise<void>
   onSubmitCommand: (text: string) => Promise<CommandSubmitOutcome>
+  onToggleVoice: () => Promise<void>
+  onStopVoice: () => Promise<void>
   onNavigate: (section: NavSection) => void
 }
 
 export function DashboardView({
   assistantState,
+  audioLevel,
+  voiceState,
+  voiceProcessingStage,
+  voiceNotice,
   reducedMotion,
   isSubmittingPrompt,
-  latestReply,
+  pendingPrompt,
   drafts,
   backendError,
-  onDismissReply,
+  onClearHistory,
   onSubmitCommand,
+  onToggleVoice,
+  onStopVoice,
   onNavigate
 }: DashboardViewProps): JSX.Element {
-  const [recentExpanded, setRecentExpanded] = useState(false)
-  const recentDrafts = drafts.slice(0, 3)
+  const [previewCollapsed, setPreviewCollapsed] = useState(false)
+  const hasConversation = drafts.length > 0 || pendingPrompt !== null
+  const showPreview = hasConversation && !previewCollapsed
 
   return (
-    <div className="ap-dashboard">
+    <div className={`ap-dashboard ${showPreview ? 'ap-dashboard--with-chat' : ''}`}>
       <header className="ap-top-bar">
         <span className="ap-top-brand">GRAVO</span>
         <button
@@ -51,89 +61,70 @@ export function DashboardView({
       </header>
 
       <section className="ap-hero-stage" aria-label="GRAVO Assistant">
-        <VoiceOrb state={assistantState} reducedMotion={reducedMotion} />
+        <VoiceOrb state={assistantState} audioLevel={audioLevel} reducedMotion={reducedMotion} />
       </section>
 
       <footer className="ap-bottom-dock">
-        {latestReply && (
-          <article className="ap-reply-card" aria-live="polite">
-            <div className="ap-reply-card__header">
-              <span className="ap-reply-card__prompt">{latestReply.prompt}</span>
-              <button
-                type="button"
-                className="ap-icon-btn"
-                onClick={onDismissReply}
-                aria-label="Dismiss response"
-                title="Dismiss"
-              >
-                <X size={14} strokeWidth={1.6} />
-              </button>
-            </div>
-            <p className="ap-reply-card__body">{latestReply.replyText}</p>
-            <div className="ap-reply-card__meta">
-              <span>
-                {latestReply.providerName} · {latestReply.model}
-                {latestReply.fallbackUsed ? ' (fallback)' : ''}
-              </span>
-              <span>{latestReply.createdAt}</span>
-            </div>
-          </article>
-        )}
-
-        <CommandBar isSubmitting={isSubmittingPrompt} onSubmitCommand={onSubmitCommand} />
-
-        {backendError && (
-          <p className="ap-command-note" role="alert">
-            {backendError}
-          </p>
-        )}
-
-        {recentDrafts.length > 0 && (
-          <div className="ap-recent-compact">
-            <div className="ap-recent-compact__bar">
+        {hasConversation && (
+          <div className="ap-chat-preview-shell">
+            <div className="ap-chat-preview-bar">
               <button
                 type="button"
                 className="ap-recent-toggle"
-                onClick={() => setRecentExpanded((prev) => !prev)}
-                aria-expanded={recentExpanded}
+                onClick={() => setPreviewCollapsed((prev) => !prev)}
+                aria-expanded={!previewCollapsed}
               >
                 <ChevronDown
                   size={13}
                   strokeWidth={1.6}
-                  className={recentExpanded ? 'ap-chevron-open' : ''}
+                  className={!previewCollapsed ? 'ap-chevron-open' : ''}
                 />
-                <span>Recent ({drafts.length})</span>
+                <span>History ({drafts.length})</span>
               </button>
 
-              {recentExpanded && (
+              <div className="ap-chat-preview-actions">
+                {drafts.length > 0 && (
+                  <button
+                    type="button"
+                    className="ap-link-btn"
+                    onClick={() => void onClearHistory()}
+                    title="Clear conversation history"
+                  >
+                    <Trash2 size={12} strokeWidth={1.6} />
+                    <span>Clear</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ap-link-btn"
                   onClick={() => onNavigate('conversations')}
                 >
-                  <span>View all</span>
+                  <span>Full view</span>
                   <ChevronRight size={13} strokeWidth={1.6} />
                 </button>
-              )}
+              </div>
             </div>
 
-            {recentExpanded && (
-              <ul className="ap-recent__list">
-                {recentDrafts.map((draft) => (
-                  <li key={draft.id}>
-                    <button
-                      type="button"
-                      className="ap-recent__item"
-                      onClick={() => onNavigate('conversations')}
-                    >
-                      <span className="ap-recent__text">{draft.text}</span>
-                      <span className="ap-recent__time">{draft.createdAt}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            {!previewCollapsed && (
+              <ChatThread turns={drafts} pendingPrompt={pendingPrompt} compact />
             )}
           </div>
+        )}
+
+        <CommandBar
+          isSubmitting={isSubmittingPrompt}
+          voiceState={voiceState}
+          voiceProcessingStage={voiceProcessingStage}
+          voiceNotice={voiceNotice}
+          onSubmitCommand={onSubmitCommand}
+          onToggleVoice={onToggleVoice}
+          onStopVoice={onStopVoice}
+        />
+
+        {backendError && (
+          <p className="ap-command-note" role="alert">
+            {backendError}
+          </p>
         )}
       </footer>
     </div>

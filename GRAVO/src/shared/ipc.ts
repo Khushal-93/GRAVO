@@ -1,3 +1,22 @@
+import type {
+  ReportVoiceDeviceStatusRequest,
+  SelectVoiceDeviceRequest,
+  StartVoiceSessionRequest,
+  StartVoiceSessionResponse,
+  StopVoiceSessionRequest,
+  VoiceRuntimeStatus,
+  VoiceStateChangedEvent,
+  VoiceTranscriptEvent,
+  VoiceVadEvent
+} from './voice'
+
+export interface VoiceTurnCompletedEvent {
+  sessionId: string
+  ok: boolean
+  response?: SendPromptResponse
+  error?: IpcError
+}
+
 export const GRAVO_IPC_CHANNELS = {
   APP_GET_INFO: 'gravo:app:get-info',
   SYSTEM_GET_STATUS: 'gravo:system:get-status',
@@ -9,7 +28,20 @@ export const GRAVO_IPC_CHANNELS = {
   TASKS_GET_STATUS: 'gravo:tasks:get-status',
   TASKS_CREATE: 'gravo:tasks:create',
   CONFIG_GET: 'gravo:config:get',
-  CONFIG_UPDATE: 'gravo:config:update'
+  CONFIG_UPDATE: 'gravo:config:update',
+  VOICE_GET_STATUS: 'gravo:voice:get-status',
+  VOICE_START_SESSION: 'gravo:voice:start-session',
+  VOICE_STOP_SESSION: 'gravo:voice:stop-session',
+  VOICE_SELECT_DEVICE: 'gravo:voice:select-device',
+  VOICE_REPORT_DEVICE_STATUS: 'gravo:voice:report-device-status'
+} as const
+
+export const GRAVO_VOICE_EVENT_CHANNELS = {
+  PORT_ATTACH: 'gravo:voice:port',
+  STATE_CHANGED: 'gravo:voice:state-changed',
+  VAD_EVENT: 'gravo:voice:vad-event',
+  STT_RESULT: 'gravo:voice:stt-result',
+  TURN_COMPLETED: 'gravo:voice:turn-completed'
 } as const
 
 export type GravoIpcChannel = (typeof GRAVO_IPC_CHANNELS)[keyof typeof GRAVO_IPC_CHANNELS]
@@ -143,5 +175,24 @@ export interface GravoBridgeApi {
   config: {
     get: () => Promise<IpcResult<GravoConfig>>
     update: (patch: UpdateConfigRequest) => Promise<IpcResult<GravoConfig>>
+  }
+  voice: {
+    getStatus: () => Promise<IpcResult<VoiceRuntimeStatus>>
+    startSession: (req: StartVoiceSessionRequest) => Promise<IpcResult<StartVoiceSessionResponse>>
+    stopSession: (req: StopVoiceSessionRequest) => Promise<IpcResult<{ stopped: boolean }>>
+    selectDevice: (req: SelectVoiceDeviceRequest) => Promise<IpcResult<VoiceRuntimeStatus>>
+    reportDeviceStatus: (
+      req: ReportVoiceDeviceStatusRequest
+    ) => Promise<IpcResult<VoiceRuntimeStatus>>
+    sendAudioFrame: (
+      sessionId: string,
+      sampleRate: number,
+      samples: Float32Array,
+      meta?: { seq?: number; sourceSampleRate?: number }
+    ) => boolean
+    onStateChanged: (listener: (event: VoiceStateChangedEvent) => void) => () => void
+    onVadEvent: (listener: (event: VoiceVadEvent) => void) => () => void
+    onTranscript: (listener: (event: VoiceTranscriptEvent) => void) => () => void
+    onTurnCompleted: (listener: (event: VoiceTurnCompletedEvent) => void) => () => void
   }
 }

@@ -1,15 +1,21 @@
-import type { IpcMain } from 'electron'
+import type { IpcMain, MessagePortMain } from 'electron'
 import {
   GRAVO_IPC_CHANNELS,
+  GRAVO_VOICE_EVENT_CHANNELS,
   type GravoIpcChannel,
   type IpcError,
   type IpcResult
 } from '../../shared/ipc'
 import type { BackendServices } from './index'
+import type { PortLike } from './services/voiceSessionManager'
 import {
   validateCreateTaskRequest,
+  validateReportVoiceDeviceStatusRequest,
   validateSaveDraftRequest,
+  validateSelectVoiceDeviceRequest,
   validateSendPromptRequest,
+  validateStartVoiceSessionRequest,
+  validateStopVoiceSessionRequest,
   validateUpdateConfigRequest
 } from './validators'
 
@@ -29,18 +35,25 @@ function errResult<T = never>(error: IpcError): IpcResult<T> {
   }
 }
 
-export type IpcHandlerFn = (payload?: unknown) => Promise<IpcResult<unknown>> | IpcResult<unknown>
+export interface IpcInvocationContext {
+  attachRendererPort?: (port: PortLike, sessionId: string) => void
+}
+
+export type IpcHandlerFn = (
+  payload?: unknown,
+  context?: IpcInvocationContext
+) => Promise<IpcResult<unknown>> | IpcResult<unknown>
 
 export function createIpcHandlers(
   services: BackendServices
 ): Record<GravoIpcChannel, IpcHandlerFn> {
-  const { logger, appInfo, systemStatus, providers, conversations, tasks, config } = services
+  const { logger, appInfo, systemStatus, providers, conversations, tasks, config, voice } = services
 
   const wrap = (channel: GravoIpcChannel, fn: IpcHandlerFn): IpcHandlerFn => {
-    return async (payload?: unknown) => {
+    return async (payload?: unknown, context?: IpcInvocationContext) => {
       try {
         logger.debug('ipc', `Handling ${channel}`)
-        return await fn(payload)
+        return await fn(payload, context)
       } catch (error) {
         logger.error('ipc', `Unhandled error in ${channel}`, { error })
         return errResult({
@@ -134,7 +147,66 @@ export function createIpcHandlers(
       const updated = config.update(validation.value)
       logger.info('config', 'UI preferences updated', { ...updated })
       return okResult(updated)
-    })
+    }),
+
+    [GRAVO_IPC_CHANNELS.VOICE_GET_STATUS]: wrap(GRAVO_IPC_CHANNELS.VOICE_GET_STATUS, () =>
+      okResult(voice.getStatus())
+    ),
+
+    [GRAVO_IPC_CHANNELS.VOICE_START_SESSION]: wrap(
+      GRAVO_IPC_CHANNELS.VOICE_START_SESSION,
+      async (payload, context) => {
+        const validation = validateStartVoiceSessionRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid voice start payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await voice.startSession(validation.value, (port, sessionId) => {
+          context?.attachRendererPort?.(port, sessionId)
+        })
+        if (!outcome.ok) {
+          return errResult(outcome.error)
+        }
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.VOICE_STOP_SESSION]: wrap(
+      GRAVO_IPC_CHANNELS.VOICE_STOP_SESSION,
+      (payload) => {
+        const validation = validateStopVoiceSessionRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid voice stop payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const res = voice.stopSession(validation.value)
+        return okResult({ stopped: res.stopped })
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.VOICE_SELECT_DEVICE]: wrap(
+      GRAVO_IPC_CHANNELS.VOICE_SELECT_DEVICE,
+      (payload) => {
+        const validation = validateSelectVoiceDeviceRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid voice device payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(voice.selectDevice(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.VOICE_REPORT_DEVICE_STATUS]: wrap(
+      GRAVO_IPC_CHANNELS.VOICE_REPORT_DEVICE_STATUS,
+      (payload) => {
+        const validation = validateReportVoiceDeviceStatusRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid voice device status payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(voice.reportDeviceStatus(validation.value))
+      }
+    )
   }
 }
 
@@ -150,7 +222,13 @@ export function registerIpcHandlers(ipcMain: IpcMain, services: BackendServices)
           message: 'Unauthorized IPC sender.'
         })
       }
-      return handlers[channel](payload)
+      return handlers[channel](payload, {
+        attachRendererPort: (port, sessionId) => {
+          event.sender.postMessage(GRAVO_VOICE_EVENT_CHANNELS.PORT_ATTACH, { sessionId }, [
+            port as unknown as MessagePortMain
+          ])
+        }
+      })
     })
   }
   services.logger.info('ipc', 'Registered secure IPC channels', {

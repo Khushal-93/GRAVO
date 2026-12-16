@@ -16,7 +16,7 @@ export interface AppLogger {
 }
 
 const SENSITIVE_KEY_PATTERN =
-  /(secret|token|key|password|passphrase|auth|cookie|credential|env|prompt|text|body)/i
+  /(secret|token|key|password|passphrase|auth|cookie|credential|env|prompt|text|body|transcript|samples|pcm|audio)/i
 
 function redactKnownPatterns(input: string): string {
   return input

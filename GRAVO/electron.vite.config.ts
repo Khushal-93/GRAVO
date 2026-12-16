@@ -4,7 +4,17 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          voiceWorker: resolve('src/main/voice/voiceWorker.ts')
+        },
+        external: ['sherpa-onnx-node']
+      }
+    }
+  },
   preload: {},
   renderer: {
     resolve: {

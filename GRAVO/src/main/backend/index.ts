@@ -20,6 +20,18 @@ import {
   type SystemStatusService
 } from './services/systemStatusService'
 import { createTaskService, type TaskService } from './services/taskService'
+import {
+  createVoiceSessionManager,
+  type ChannelPairLike,
+  type VoiceSessionManager,
+  type VoiceWorkerLike
+} from './services/voiceSessionManager'
+import type { VoiceTurnCompletedEvent } from '../../shared/ipc'
+import type {
+  VoiceStateChangedEvent,
+  VoiceTranscriptEvent,
+  VoiceVadEvent
+} from '../../shared/voice'
 
 export interface BackendServices {
   logger: AppLogger
@@ -30,6 +42,20 @@ export interface BackendServices {
   conversations: ConversationService
   tasks: TaskService
   config: ConfigService
+  voice: VoiceSessionManager
+}
+
+function createNoopChannel(): ChannelPairLike {
+  const noopPort = {
+    on: (): void => {},
+    start: (): void => {},
+    close: (): void => {}
+  }
+  return { port1: noopPort, port2: noopPort }
+}
+
+function createUnavailableWorker(): VoiceWorkerLike {
+  throw new Error('Voice worker factory is not configured in this environment.')
 }
 
 export function createBackendServices(deps: {
@@ -40,6 +66,14 @@ export function createBackendServices(deps: {
   mossClientFactory?: MossClientFactory
   ollamaFetch?: FetchLike
   mossTimeoutMs?: number
+  voiceModelPath?: string | null
+  voiceSttModelDir?: string
+  voiceWorkerFactory?: () => VoiceWorkerLike
+  voiceChannelFactory?: () => ChannelPairLike
+  onVoiceStateChanged?: (event: VoiceStateChangedEvent) => void
+  onVoiceVadEvent?: (event: VoiceVadEvent) => void
+  onVoiceTranscript?: (event: VoiceTranscriptEvent) => void
+  onVoiceTurnCompleted?: (event: VoiceTurnCompletedEvent) => void
 }): BackendServices {
   const logger = deps.logger ?? createAppLogger({ isDev: deps.runtimeEnv.isDev })
   const mossProvider = createMossProvider({
@@ -72,6 +106,18 @@ export function createBackendServices(deps: {
   const conversations = createConversationService(providerManager)
   const tasks = createTaskService()
   const config = createConfigService()
+  const voice = createVoiceSessionManager({
+    logger,
+    modelPath: deps.voiceModelPath ?? null,
+    sttModelDir: deps.voiceSttModelDir,
+    spawnWorker: deps.voiceWorkerFactory ?? createUnavailableWorker,
+    createChannel: deps.voiceChannelFactory ?? createNoopChannel,
+    emitStateChanged: deps.onVoiceStateChanged ?? (() => {}),
+    emitVadEvent: deps.onVoiceVadEvent ?? (() => {}),
+    emitTranscript: deps.onVoiceTranscript,
+    emitTurnCompleted: deps.onVoiceTurnCompleted,
+    onTranscriptSubmit: (prompt) => conversations.sendPrompt(prompt)
+  })
 
   return {
     logger,
@@ -81,6 +127,7 @@ export function createBackendServices(deps: {
     systemStatus,
     conversations,
     tasks,
-    config
+    config,
+    voice
   }
 }

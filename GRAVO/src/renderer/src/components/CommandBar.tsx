@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react'
-import { ArrowUp, Loader2, Mic } from 'lucide-react'
+import { ArrowUp, Loader2, Mic, RotateCcw, Square } from 'lucide-react'
+import type { VoiceProcessingStage, VoiceSessionState } from '../../../shared/voice'
 
 export interface CommandSubmitOutcome {
   ok: boolean
@@ -8,10 +9,23 @@ export interface CommandSubmitOutcome {
 
 interface CommandBarProps {
   isSubmitting: boolean
+  voiceState: VoiceSessionState
+  voiceProcessingStage: VoiceProcessingStage
+  voiceNotice: string | null
   onSubmitCommand: (commandText: string) => Promise<CommandSubmitOutcome>
+  onToggleVoice: () => Promise<void>
+  onStopVoice: () => Promise<void>
 }
 
-export function CommandBar({ isSubmitting, onSubmitCommand }: CommandBarProps): JSX.Element {
+export function CommandBar({
+  isSubmitting,
+  voiceState,
+  voiceProcessingStage,
+  voiceNotice,
+  onSubmitCommand,
+  onToggleVoice,
+  onStopVoice
+}: CommandBarProps): JSX.Element {
   const [inputValue, setInputValue] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const inFlightRef = useRef(false)
@@ -46,11 +60,18 @@ export function CommandBar({ isSubmitting, onSubmitCommand }: CommandBarProps): 
     }
   }
 
-  const handleMicClick = (): void => {
-    setNotice('Voice engine is not connected yet.')
-  }
-
+  const isListening = voiceState === 'listening'
+  const isProcessing = voiceState === 'processing'
+  const isVoiceBusy = isListening || isProcessing
   const hasText = inputValue.trim().length > 0
+  const displayedNote = voiceNotice ?? notice
+
+  const processingLabel =
+    voiceProcessingStage === 'transcribing'
+      ? 'Transcribing...'
+      : voiceProcessingStage === 'thinking'
+        ? 'Thinking...'
+        : 'Processing...'
 
   return (
     <div className="ap-command-wrap">
@@ -61,24 +82,38 @@ export function CommandBar({ isSubmitting, onSubmitCommand }: CommandBarProps): 
           className="ap-command-input"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Ask GRAVO anything..."
+          placeholder={
+            isListening
+              ? 'Listening... speak naturally'
+              : isProcessing
+                ? processingLabel
+                : 'Ask GRAVO anything...'
+          }
           aria-label="Ask GRAVO anything"
           maxLength={400}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isProcessing}
         />
 
         <div className="ap-command-actions">
-          {!hasText && !isSubmitting && (
+          {isVoiceBusy && (
+            <span className="ap-voice-pill" role="status" aria-live="polite">
+              <span className="ap-voice-pill__dot" aria-hidden="true" />
+              <span>{isProcessing ? processingLabel : 'Mic active'}</span>
+            </span>
+          )}
+
+          {!hasText && !isSubmitting && !isVoiceBusy && (
             <kbd className="ap-shortcut-hint" aria-hidden="true">
               Ctrl K
             </kbd>
           )}
+
           {(hasText || isSubmitting) && (
             <button
               type="submit"
               className="ap-send-btn"
               aria-label={isSubmitting ? 'Awaiting response' : 'Send prompt'}
-              disabled={isSubmitting || !hasText}
+              disabled={isSubmitting || isProcessing || !hasText}
             >
               {isSubmitting ? (
                 <Loader2 size={15} strokeWidth={1.85} className="ap-spin" />
@@ -87,21 +122,55 @@ export function CommandBar({ isSubmitting, onSubmitCommand }: CommandBarProps): 
               )}
             </button>
           )}
-          <button
-            type="button"
-            className="ap-mic-btn"
-            onClick={handleMicClick}
-            aria-label="Microphone placeholder (voice engine not connected)"
-            title="Voice engine not connected"
-          >
-            <Mic size={16} strokeWidth={1.6} />
-          </button>
+
+          {isListening ? (
+            <button
+              type="button"
+              className="ap-mic-btn ap-mic-btn--stop"
+              onClick={() => void onStopVoice()}
+              aria-label="Stop microphone"
+              title="Stop microphone"
+            >
+              <Square size={13} strokeWidth={1.9} />
+            </button>
+          ) : isProcessing ? (
+            <button
+              type="button"
+              className="ap-mic-btn ap-mic-btn--stop"
+              onClick={() => void onStopVoice()}
+              aria-label="Cancel voice request"
+              title="Cancel voice request"
+            >
+              <Loader2 size={15} strokeWidth={1.85} className="ap-spin" />
+            </button>
+          ) : voiceState === 'error' ? (
+            <button
+              type="button"
+              className="ap-mic-btn"
+              onClick={() => void onToggleVoice()}
+              aria-label="Retry microphone"
+              title="Retry microphone"
+            >
+              <RotateCcw size={15} strokeWidth={1.7} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ap-mic-btn"
+              onClick={() => void onToggleVoice()}
+              aria-label="Start microphone"
+              aria-pressed={false}
+              title="Start microphone"
+            >
+              <Mic size={16} strokeWidth={1.6} />
+            </button>
+          )}
         </div>
       </form>
 
-      {notice && (
-        <p className="ap-command-note" role="status">
-          {notice}
+      {displayedNote && (
+        <p className="ap-command-note" role={voiceState === 'error' ? 'alert' : 'status'}>
+          {displayedNote}
         </p>
       )}
     </div>

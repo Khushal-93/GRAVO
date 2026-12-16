@@ -16,6 +16,7 @@ import {
   type SystemStatus,
   type TaskRuntimeStatus
 } from '../src/shared/ipc'
+import type { StartVoiceSessionResponse, VoiceRuntimeStatus } from '../src/shared/voice'
 
 function createSimulatedBridge(): GravoBridgeApi {
   const services = createBackendServices({
@@ -94,6 +95,32 @@ function createSimulatedBridge(): GravoBridgeApi {
       get: () => handlers[GRAVO_IPC_CHANNELS.CONFIG_GET]() as Promise<IpcResult<GravoConfig>>,
       update: (patch) =>
         handlers[GRAVO_IPC_CHANNELS.CONFIG_UPDATE](patch) as Promise<IpcResult<GravoConfig>>
+    },
+    voice: {
+      getStatus: () =>
+        handlers[GRAVO_IPC_CHANNELS.VOICE_GET_STATUS]() as Promise<IpcResult<VoiceRuntimeStatus>>,
+      startSession: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.VOICE_START_SESSION](req) as Promise<
+          IpcResult<StartVoiceSessionResponse>
+        >,
+      stopSession: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.VOICE_STOP_SESSION](req) as Promise<
+          IpcResult<{ stopped: boolean }>
+        >,
+      selectDevice: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.VOICE_SELECT_DEVICE](req) as Promise<
+          IpcResult<VoiceRuntimeStatus>
+        >,
+      reportDeviceStatus: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.VOICE_REPORT_DEVICE_STATUS](req) as Promise<
+          IpcResult<VoiceRuntimeStatus>
+        >,
+      sendAudioFrame: (sessionId, sampleRate, samples) =>
+        services.voice.handleIncomingAudioMessage({ sessionId, sampleRate, samples }),
+      onStateChanged: () => () => {},
+      onVadEvent: () => () => {},
+      onTranscript: () => () => {},
+      onTurnCompleted: () => () => {}
     }
   }
 }

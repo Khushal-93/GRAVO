@@ -341,7 +341,8 @@ void main() {
   float glow = 0.0;
   float lift = 0.0;
 
-  glow += uListen * head * front * 0.16;
+  glow += uListen * head * front * (0.16 + uLevel * 0.95);
+  lift += uListen * head * front * uLevel * 0.05;
 
   float reach = distance(aPos, vec3(0.0, CHIN + 0.5, 0.35));
   float ring = exp(-pow((reach - uRipple.x * 1.7) * 8.0, 2.0)) * exp(-uRipple.x * 2.2) * uRipple.y;
@@ -1253,25 +1254,12 @@ export function ParticleAgent({
   }, [state, reduced])
 
   useEffect(() => {
-    if (state !== 'voice') {
+    if (state !== 'listening' && state !== 'voice') {
       loudness.current = 0
       return
     }
-    if (level !== undefined) {
-      loudness.current = level
-      return
-    }
-    let raf = 0
-    const start = performance.now()
-    const tick = (now: number): void => {
-      const t = (now - start) / 1000
-      const phrase = Math.max(0, Math.sin(t * 1.3)) ** 0.4
-      const syllable = 0.5 + 0.5 * Math.sin(t * 17 + Math.sin(t * 5.3) * 2)
-      loudness.current = 0.12 + 0.55 * phrase * syllable
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const clamped = typeof level === 'number' && Number.isFinite(level) ? clamp01(level) : 0
+    loudness.current = clamped
   }, [state, level])
 
   const resting = followCursor && state === 'idle'

@@ -21,7 +21,7 @@ export function VoiceOrb({ state, audioLevel, reducedMotion }: VoiceOrbProps): J
       <div className="ap-orb-circle">
         <ParticleAgent
           state={AGENT_STATE_MAP[state]}
-          level={audioLevel}
+          level={audioLevel ?? 0}
           followCursor={!reducedMotion}
           className="h-full w-full bg-black"
         />

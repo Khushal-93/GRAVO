@@ -1,6 +1,8 @@
 import type { JSX } from 'react'
 import { ArrowLeft, RefreshCw, Trash2 } from 'lucide-react'
 import type { SystemStatus, TaskRuntimeStatus } from '../../../shared/ipc'
+import type { AudioInputDeviceInfo, VoiceRuntimeStatus } from '../../../shared/voice'
+import { ChatThread } from './ChatThread'
 import type {
   LocalCommandDraft,
   NavSection,
@@ -61,17 +63,8 @@ export function ConversationsView({
       {drafts.length === 0 ? (
         <p className="ap-empty">No conversations yet.</p>
       ) : (
-        <div className="ap-list">
-          {drafts.map((draft) => (
-            <div key={draft.id} className="ap-row">
-              <div className="ap-row__main">
-                <span className="ap-row__title">{draft.text}</span>
-                {draft.replyText && <span className="ap-row__reply">{draft.replyText}</span>}
-                <span className="ap-row__sub">{draft.statusLabel}</span>
-              </div>
-              <span className="ap-row__meta">{draft.createdAt}</span>
-            </div>
-          ))}
+        <div className="ap-conversations-thread-wrap">
+          <ChatThread turns={drafts} />
         </div>
       )}
     </div>
@@ -138,21 +131,53 @@ interface SettingsViewProps {
   preferences: UiPreferences
   providers: readonly ProviderStatusItem[]
   systemStatus: SystemStatus | null
+  voiceStatus: VoiceRuntimeStatus | null
+  audioInputDevices: readonly AudioInputDeviceInfo[]
   backendLoadState: 'loading' | 'connected' | 'error'
   backendError: string | null
   onRefreshStatus: () => Promise<void>
   onUpdatePreferences: (patch: Partial<UiPreferences>) => Promise<void>
+  onSelectVoiceDevice: (deviceId: string, label?: string) => Promise<void>
   onNavigate: (section: NavSection) => void
+}
+
+function formatVadLabel(voiceStatus: VoiceRuntimeStatus | null): string {
+  if (!voiceStatus) return 'Checking...'
+  if (voiceStatus.vadState === 'error') return 'VAD Error'
+  if (voiceStatus.sttState === 'not_installed') return 'STT Model Not Installed'
+  if (voiceStatus.sttState === 'corrupt') return 'STT Model Corrupt'
+  if (voiceStatus.sttState === 'error') return 'STT Error'
+  if (voiceStatus.sttState === 'ready' && voiceStatus.vadState === 'ready') {
+    return 'VAD + Whisper STT Ready'
+  }
+  if (voiceStatus.vadState === 'ready') return 'VAD Ready'
+  if (voiceStatus.vadState === 'initializing' || voiceStatus.sttState === 'initializing') {
+    return 'Initializing...'
+  }
+  return voiceStatus.vadModelReady || voiceStatus.available
+    ? 'Standby (Local Voice Ready)'
+    : 'Unavailable'
+}
+
+function formatPermissionLabel(voiceStatus: VoiceRuntimeStatus | null): string {
+  if (!voiceStatus) return 'Unknown'
+  if (voiceStatus.permissionState === 'granted') return 'Granted'
+  if (voiceStatus.permissionState === 'denied') return 'Denied'
+  if (voiceStatus.permissionState === 'prompt') return 'Ask on Mic Click'
+  return 'Unknown'
 }
 
 export function SettingsView({
   preferences,
   providers,
   systemStatus,
+  voiceStatus,
+  audioInputDevices,
   backendLoadState,
   backendError,
   onRefreshStatus,
   onUpdatePreferences,
+  onSelectVoiceDevice,
   onNavigate
 }: SettingsViewProps): JSX.Element {
   const providerRows = systemStatus?.providers ?? providers
@@ -257,9 +282,45 @@ export function SettingsView({
           <div className="ap-row">
             <div className="ap-row__main">
               <span className="ap-row__title">Voice engine</span>
-              <span className="ap-row__sub">Microphone and speech pipeline</span>
+              <span className="ap-row__sub">
+                {voiceStatus?.errorMessage
+                  ? voiceStatus.errorMessage
+                  : voiceStatus?.sttSetupInstructions
+                    ? voiceStatus.sttSetupInstructions
+                    : `Mic: ${voiceStatus?.micAvailable === false ? 'No Microphone' : 'Available'} · Permission: ${formatPermissionLabel(voiceStatus)} · STT: ${voiceStatus?.sttModelId ?? 'sherpa-onnx-whisper-base.en'}`}
+              </span>
             </div>
-            <span className="ap-row__meta">Not Connected</span>
+            <span className="ap-row__meta">{formatVadLabel(voiceStatus)}</span>
+          </div>
+
+          <div className="ap-row">
+            <div className="ap-row__main">
+              <span className="ap-row__title">Microphone input</span>
+              <span className="ap-row__sub">
+                {audioInputDevices.length === 0
+                  ? 'No audio input devices detected'
+                  : 'Select microphone for local Silero VAD capture (16 kHz mono)'}
+              </span>
+            </div>
+            <select
+              className="ap-select"
+              aria-label="Microphone input device"
+              value={voiceStatus?.selectedDeviceId ?? 'default'}
+              disabled={audioInputDevices.length === 0 || Boolean(voiceStatus?.micActive)}
+              onChange={(e) => {
+                const selected = audioInputDevices.find((d) => d.deviceId === e.target.value)
+                void onSelectVoiceDevice(e.target.value, selected?.label)
+              }}
+            >
+              <option value="default">System Default Microphone</option>
+              {audioInputDevices
+                .filter((d) => d.deviceId !== 'default')
+                .map((device) => (
+                  <option key={device.deviceId} value={device.deviceId}>
+                    {device.label}
+                  </option>
+                ))}
+            </select>
           </div>
 
           {preferences.showSystemVersions && systemStatus && (
