@@ -8,7 +8,7 @@
 
 ## Product Overview
 
-**GRAVO AI** is designed as an intelligent desktop operator for Windows 11 rather than a conventional chatbot. It combines an Apple-inspired monochrome desktop interface, real-time particle visualization, strict Electron security boundaries, and a modular local backend planned to integrate LiveKit voice orchestration, Moss Inference & semantic retrieval, Ollama offline fallback, and policy-gated Windows/browser automation.
+**GRAVO AI** is designed as an intelligent desktop operator for Windows 11 rather than a conventional chatbot. It combines an Apple-inspired monochrome desktop interface, real-time particle visualization, strict Electron security boundaries, and a modular backend with Moss Inference routing, Ollama fallback, a local voice worker, and planned policy-gated Windows/browser automation.
 
 ### Implemented Today (`GRAVO/`)
 
@@ -22,7 +22,7 @@
 - **Phase 2 Secure IPC Backend Foundation:**
   - Typed IPC contracts (`src/shared/ipc.ts`) and strict runtime argument validation (`src/main/backend/validators.ts`).
   - Modular main-process services (`AppInfoService`, `ProviderService`, `SystemStatusService`, `ConversationService`, `TaskService`, `ConfigService`).
-  - Structured, secret-redacting logger (`src/main/backend/logger.ts`) and 10 passing automated tests (`tests/`).
+  - Structured, secret-redacting logger (`src/main/backend/logger.ts`) and automated unit/integration coverage under `tests/`.
 
 ### Planned Capabilities (`docs/`)
 
@@ -37,14 +37,14 @@
 ```mermaid
 flowchart LR
     UI["Electron Renderer (React + TS)"] <-->|"contextBridge (window.gravo) + Typed IPC"| Main["Electron Main Process & Backend Services"]
-    Main -.->|"Planned: Local WS / RPC"| Voice["Voice Worker (Python + LiveKit Agents)"]
-    Main -.->|"Planned: HTTPS"| Moss["Moss Inference & Semantic Indexes"]
-    Main -.->|"Planned: Local HTTP"| Ollama["Ollama Local Fallback"]
+    Main -->|"Implemented: UtilityProcess"| Voice["Local Voice Worker (Silero VAD + Whisper STT)"]
+    Main -->|"Implemented: Provider API"| Moss["Moss Inference"]
+    Main -->|"Implemented: Local API fallback"| Ollama["Ollama"]
     Main -.->|"Planned: Policy-Gated RPC"| PC["Desktop Worker (Python + Win UIA)"]
     Main -.->|"Planned: Policy-Gated RPC"| Browser["Browser Worker (Node.js + Playwright)"]
 ```
 
-*(Solid lines represent implemented Electron IPC boundaries; dashed lines represent planned subsystems documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).)*
+*(Solid lines represent implemented application integrations; dashed lines represent planned subsystems documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).)*
 
 ---
 
