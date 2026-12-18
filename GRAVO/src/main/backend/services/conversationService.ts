@@ -4,11 +4,16 @@ import type { ProviderManager } from '../providers/providerManager'
 export type SendPromptServiceOutcome =
   { ok: true; data: SendPromptResponse } | { ok: false; error: IpcError }
 
+export interface ConversationPromptOptions {
+  signal?: AbortSignal
+  turnId?: string
+}
+
 export interface ConversationService {
   listDrafts(): readonly ConversationDraftRecord[]
   saveDraft(text: string): ConversationDraftRecord
   clearDrafts(): number
-  sendPrompt(prompt: string): Promise<SendPromptServiceOutcome>
+  sendPrompt(prompt: string, options?: ConversationPromptOptions): Promise<SendPromptServiceOutcome>
 }
 
 export function createConversationService(providerManager: ProviderManager): ConversationService {
@@ -38,8 +43,33 @@ export function createConversationService(providerManager: ProviderManager): Con
       return count
     },
 
-    async sendPrompt(prompt: string): Promise<SendPromptServiceOutcome> {
+    async sendPrompt(
+      prompt: string,
+      options?: ConversationPromptOptions
+    ): Promise<SendPromptServiceOutcome> {
+      if (options?.signal?.aborted) {
+        return {
+          ok: false,
+          error: {
+            code: 'INTERNAL_ERROR',
+            service: 'conversations',
+            message: 'Conversation turn was cancelled.'
+          }
+        }
+      }
+
       const outcome = await providerManager.generateResponse(prompt)
+
+      if (options?.signal?.aborted) {
+        return {
+          ok: false,
+          error: {
+            code: 'INTERNAL_ERROR',
+            service: 'conversations',
+            message: 'Conversation turn was superseded before completion.'
+          }
+        }
+      }
 
       if (!outcome.ok) {
         return {

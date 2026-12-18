@@ -1,0 +1,105 @@
+{
+  "version": "1.0.0",
+  "description": "Phase 4F configurable benchmark corpus covering all 8 required speech categories. Expected transcripts are stored separately from synthesis prompts for accurate WER/CER scoring.",
+  "items": [
+    {
+      "id": "en_in_convo_01",
+      "category": "indian_english",
+      "language": "en-IN",
+      "levelScale": 1.0,
+      "ttsPromptText": "Please check the local server logs today and tell me why that last build failed.",
+      "expectedTranscript": "Please check the local server logs today and tell me why that last build failed.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Supply externalWavPath with permitted Indian English recording to evaluate human acoustic WER."
+    },
+    {
+      "id": "en_tech_vocab_01",
+      "category": "technical_vocab",
+      "language": "en",
+      "levelScale": 1.0,
+      "ttsPromptText": "GRAVO runs Electron, TypeScript, JavaScript, Ollama, Whisper, Kokoro, Silero, and ONNX locally.",
+      "expectedTranscript": "GRAVO runs Electron, TypeScript, JavaScript, Ollama, Whisper, Kokoro, Silero, and ONNX locally.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Required technical vocabulary set."
+    },
+    {
+      "id": "en_entities_01",
+      "category": "numbers_dates_urls_abbrev",
+      "language": "en",
+      "levelScale": 1.0,
+      "ttsPromptText": "On December 18, 2026, API version 2.4 reached 99.5% uptime at https://docs.gravo.dev or dev@gravo.ai.",
+      "expectedTranscript": "On December 18, 2026, API version 2.4 reached 99.5% uptime at https://docs.gravo.dev or dev@gravo.ai.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Tests dates, decimals, percentages, URLs, emails, and abbreviations."
+    },
+    {
+      "id": "hi_in_01",
+      "category": "hindi",
+      "language": "hi-IN",
+      "levelScale": 1.0,
+      "ttsPromptText": "नमस्ते ग्रावो, आज का सिस्टम स्टेटस और सक्रिय मॉडल्स की जानकारी बताइए।",
+      "expectedTranscript": "नमस्ते ग्रावो, आज का सिस्टम स्टेटस और सक्रिय मॉडल्स की जानकारी बताइए।",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": false,
+      "notes": "Requires permitted Hindi speech WAV or Sarvam API key with explicit upload consent."
+    },
+    {
+      "id": "mr_in_01",
+      "category": "marathi",
+      "language": "mr-IN",
+      "levelScale": 1.0,
+      "ttsPromptText": "नमस्कार ग्रावो, कृपया आजची प्रणाली स्थिती आणि मायक्रोफोन तपासणी दाखवा.",
+      "expectedTranscript": "नमस्कार ग्रावो, कृपया आजची प्रणाली स्थिती आणि मायक्रोफोन तपासणी दाखवा.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": false,
+      "notes": "Requires permitted Marathi speech WAV or Sarvam API key with explicit upload consent."
+    },
+    {
+      "id": "hinglish_01",
+      "category": "hinglish",
+      "language": "hi-en",
+      "levelScale": 1.0,
+      "ttsPromptText": "Bhai Electron app open karo aur Ollama local fallback status check karke batao.",
+      "expectedTranscript": "Bhai Electron app open karo aur Ollama local fallback status check karke batao.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": false,
+      "notes": "Code-mixed Hinglish prompt; English base.en does not transcribe Hindi lexemes cleanly."
+    },
+    {
+      "id": "en_short_01",
+      "category": "short_vs_long",
+      "language": "en",
+      "levelScale": 1.0,
+      "ttsPromptText": "Check status now.",
+      "expectedTranscript": "Check status now.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Short 3-word utterance."
+    },
+    {
+      "id": "en_long_01",
+      "category": "short_vs_long",
+      "language": "en",
+      "levelScale": 1.0,
+      "ttsPromptText": "GRAVO captures microphone audio at sixteen kilohertz mono PCM for local Silero VAD segmentation. Local Whisper transcribes completed utterances inside an isolated UtilityProcess before ConversationService routes the prompt through Moss or Ollama cleanly.",
+      "expectedTranscript": "GRAVO captures microphone audio at sixteen kilohertz mono PCM for local Silero VAD segmentation. Local Whisper transcribes completed utterances inside an isolated UtilityProcess before ConversationService routes the prompt through Moss or Ollama cleanly.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Multi-sentence long utterance testing continuity and RTF."
+    },
+    {
+      "id": "en_quiet_01",
+      "category": "quiet_vs_normal",
+      "language": "en",
+      "levelScale": 0.2,
+      "ttsPromptText": "Read the latest voice settings quietly and confirm the microphone threshold.",
+      "expectedTranscript": "Read the latest voice settings quietly and confirm the microphone threshold.",
+      "externalWavPath": null,
+      "runOnLocalEnglishWhisper": true,
+      "notes": "Attenuated 0.2x level probe simulating quiet near-field speech."
+    }
+  ]
+}

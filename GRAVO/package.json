@@ -20,7 +20,8 @@
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
-    "voice:setup-stt": "node scripts/setup-stt-model.mjs"
+    "voice:setup-stt": "node scripts/setup-stt-model.mjs",
+    "voice:setup-tts": "node scripts/setup-tts-model.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",

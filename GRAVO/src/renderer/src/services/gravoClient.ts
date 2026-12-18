@@ -13,11 +13,31 @@ import type {
   VoiceTurnCompletedEvent
 } from '../../../shared/ipc'
 import type {
+  SpeechProviderConsentSettings,
+  SpeechProvidersSnapshot
+} from '../../../shared/speechProviders'
+import type {
+  TranscriptCorrectionRuntimeStatus,
+  TranscriptCorrectionSettings
+} from '../../../shared/transcriptCorrection'
+import type {
+  AudioFrameMeta,
   ReportVoiceDeviceStatusRequest,
   SelectVoiceDeviceRequest,
+  StartTtsSessionRequest,
+  StartTtsSessionResponse,
   StartVoiceSessionRequest,
   StartVoiceSessionResponse,
+  StopTtsSessionRequest,
   StopVoiceSessionRequest,
+  SynthesizeTtsChunkRequest,
+  SynthesizeTtsChunkResponse,
+  TtsRuntimeStatus,
+  TtsSessionState,
+  TtsStateChangedEvent,
+  TtsStreamAudioChunkEvent,
+  TtsStreamCompletedEvent,
+  UpdateTtsSettingsRequest,
   VoiceRuntimeStatus,
   VoiceStateChangedEvent,
   VoiceTranscriptEvent,
@@ -73,12 +93,33 @@ export interface GravoClient {
     sessionId: string,
     sampleRate: number,
     samples: Float32Array,
-    meta?: { seq?: number; sourceSampleRate?: number }
+    meta?: AudioFrameMeta
   ): boolean
   onVoiceStateChanged(listener: (event: VoiceStateChangedEvent) => void): () => void
   onVoiceVadEvent(listener: (event: VoiceVadEvent) => void): () => void
   onVoiceTranscript(listener: (event: VoiceTranscriptEvent) => void): () => void
   onVoiceTurnCompleted(listener: (event: VoiceTurnCompletedEvent) => void): () => void
+  getTtsStatus(): Promise<IpcResult<TtsRuntimeStatus>>
+  updateTtsSettings(patch: UpdateTtsSettingsRequest): Promise<IpcResult<TtsRuntimeStatus>>
+  startTtsSession(req: StartTtsSessionRequest): Promise<IpcResult<StartTtsSessionResponse>>
+  synthesizeTtsChunk(req: SynthesizeTtsChunkRequest): Promise<IpcResult<SynthesizeTtsChunkResponse>>
+  stopTtsSession(req: StopTtsSessionRequest): Promise<IpcResult<{ stopped: boolean }>>
+  reportTtsPlaybackState(req: {
+    sessionId: string
+    state: TtsSessionState
+    errorMessage?: string
+  }): Promise<IpcResult<TtsRuntimeStatus>>
+  onTtsStateChanged(listener: (event: TtsStateChangedEvent) => void): () => void
+  onTtsAudioChunk(listener: (event: TtsStreamAudioChunkEvent) => void): () => void
+  onTtsStreamCompleted(listener: (event: TtsStreamCompletedEvent) => void): () => void
+  getSpeechProvidersSnapshot(): Promise<IpcResult<SpeechProvidersSnapshot>>
+  updateSpeechProviderSettings(
+    patch: Partial<SpeechProviderConsentSettings>
+  ): Promise<IpcResult<SpeechProvidersSnapshot>>
+  getTranscriptCorrectionStatus(): Promise<IpcResult<TranscriptCorrectionRuntimeStatus>>
+  updateTranscriptCorrectionSettings(
+    patch: Partial<TranscriptCorrectionSettings>
+  ): Promise<IpcResult<TranscriptCorrectionRuntimeStatus>>
 }
 
 export function createGravoClient(getBridge?: () => GravoBridgeApi | undefined): GravoClient {
@@ -129,7 +170,38 @@ export function createGravoClient(getBridge?: () => GravoBridgeApi | undefined):
       const bridge = resolveBridge()
       if (!bridge) return () => {}
       return bridge.voice.onTurnCompleted(listener)
-    }
+    },
+    getTtsStatus: () => safeInvoke(resolveBridge(), (api) => api.tts.getStatus()),
+    updateTtsSettings: (patch) =>
+      safeInvoke(resolveBridge(), (api) => api.tts.updateSettings(patch)),
+    startTtsSession: (req) => safeInvoke(resolveBridge(), (api) => api.tts.startSession(req)),
+    synthesizeTtsChunk: (req) => safeInvoke(resolveBridge(), (api) => api.tts.synthesizeChunk(req)),
+    stopTtsSession: (req) => safeInvoke(resolveBridge(), (api) => api.tts.stopSession(req)),
+    reportTtsPlaybackState: (req) =>
+      safeInvoke(resolveBridge(), (api) => api.tts.reportPlaybackState(req)),
+    onTtsStateChanged: (listener) => {
+      const bridge = resolveBridge()
+      if (!bridge) return () => {}
+      return bridge.tts.onStateChanged(listener)
+    },
+    onTtsAudioChunk: (listener) => {
+      const bridge = resolveBridge()
+      if (!bridge) return () => {}
+      return bridge.tts.onAudioChunk(listener)
+    },
+    onTtsStreamCompleted: (listener) => {
+      const bridge = resolveBridge()
+      if (!bridge) return () => {}
+      return bridge.tts.onStreamCompleted(listener)
+    },
+    getSpeechProvidersSnapshot: () =>
+      safeInvoke(resolveBridge(), (api) => api.speechProviders.getSnapshot()),
+    updateSpeechProviderSettings: (patch) =>
+      safeInvoke(resolveBridge(), (api) => api.speechProviders.updateSettings(patch)),
+    getTranscriptCorrectionStatus: () =>
+      safeInvoke(resolveBridge(), (api) => api.transcriptCorrection.getStatus()),
+    updateTranscriptCorrectionSettings: (patch) =>
+      safeInvoke(resolveBridge(), (api) => api.transcriptCorrection.updateSettings(patch))
   } as GravoClient
 }
 

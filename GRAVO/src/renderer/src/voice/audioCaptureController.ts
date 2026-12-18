@@ -1,6 +1,8 @@
 import {
   VOICE_SAMPLE_RATE,
+  type AudioFrameMeta,
   type AudioInputDeviceInfo,
+  type AudioResamplerFilterInfo,
   type VoicePermissionState
 } from '../../../shared/voice'
 
@@ -58,10 +60,7 @@ export function classifyCaptureError(error: unknown): CaptureErrorInfo {
   }
 }
 
-export interface AudioFrameMeta {
-  seq?: number
-  sourceSampleRate?: number
-}
+export type { AudioFrameMeta }
 
 export interface AudioCaptureCallbacks {
   onFrame: (samples: Float32Array, rmsLevel: number, meta?: AudioFrameMeta) => void
@@ -74,12 +73,15 @@ export interface AudioCaptureCallbacks {
     readyState?: string
     ctxState?: string
     deviceSampleRate?: number
+    deviceTrackSampleRate?: number
+    sampleRateMismatch?: boolean
   }) => void
 }
 
 export interface AudioCaptureController {
   enumerateAudioInputs(): Promise<AudioInputDeviceInfo[]>
   startCapture(deviceId?: string): Promise<void>
+  ensureCapturing(deviceId?: string): Promise<void>
   stopCapture(): Promise<void>
   isCapturing(): boolean
   dispose(): void
@@ -93,6 +95,7 @@ export function createAudioCaptureController(
   let sourceNode: MediaStreamAudioSourceNode | null = null
   let workletNode: AudioWorkletNode | null = null
   let capturing = false
+  let capturedDeviceId = 'default'
 
   async function enumerateAudioInputs(): Promise<AudioInputDeviceInfo[]> {
     if (
@@ -202,6 +205,8 @@ export function createAudioCaptureController(
     }
 
     try {
+      const requestedDeviceId = deviceId || 'default'
+      capturedDeviceId = requestedDeviceId
       const audioConstraints: MediaTrackConstraints = {
         channelCount: 1,
         echoCancellation: true,
@@ -219,11 +224,18 @@ export function createAudioCaptureController(
       if (tracks.length === 0) {
         throw new DOMException('No audio track returned.', 'NotFoundError')
       }
+      const trackSettings =
+        typeof tracks[0]?.getSettings === 'function' ? tracks[0].getSettings() : undefined
+      const deviceTrackSampleRate =
+        typeof trackSettings?.sampleRate === 'number' && Number.isFinite(trackSettings.sampleRate)
+          ? trackSettings.sampleRate
+          : undefined
       callbacks.onDiagnostic?.({
         stage: 'get_user_media',
         ok: true,
         trackCount: tracks.length,
-        readyState: tracks[0]?.readyState
+        readyState: tracks[0]?.readyState,
+        deviceTrackSampleRate
       })
 
       for (const track of tracks) {
@@ -250,14 +262,20 @@ export function createAudioCaptureController(
         stage: 'audio_context_worklet_init',
         ok: true,
         ctxState: audioContext.state,
-        deviceSampleRate: audioContext.sampleRate
+        deviceSampleRate: audioContext.sampleRate,
+        deviceTrackSampleRate,
+        sampleRateMismatch:
+          deviceTrackSampleRate !== undefined && deviceTrackSampleRate !== audioContext.sampleRate
       })
 
       sourceNode = audioContext.createMediaStreamSource(mediaStream)
       workletNode = new AudioWorkletNode(audioContext, 'gravo-pcm-capture', {
         numberOfInputs: 1,
         numberOfOutputs: 0,
-        channelCount: 1
+        channelCount: 1,
+        processorOptions: {
+          sourceSampleRate: audioContext.sampleRate
+        }
       })
 
       capturing = true
@@ -268,6 +286,15 @@ export function createAudioCaptureController(
           rmsLevel?: number
           seq?: number
           sourceSampleRate?: number
+          inputRms?: number
+          outputRms?: number
+          inputSampleCount?: number
+          outputSampleCount?: number
+          inputClippedCount?: number
+          outputClippedCount?: number
+          nonFiniteInputCount?: number
+          resamplingLatencyMs?: number
+          filterConfig?: AudioResamplerFilterInfo
         }>
       ) => {
         if (!capturing) return
@@ -281,7 +308,19 @@ export function createAudioCaptureController(
             : 0
         callbacks.onFrame(payload.samples, rms, {
           seq: payload.seq,
-          sourceSampleRate: payload.sourceSampleRate
+          sourceSampleRate: payload.sourceSampleRate,
+          deviceTrackSampleRate,
+          inputRms: payload.inputRms,
+          outputRms: payload.outputRms,
+          inputSampleCount: payload.inputSampleCount,
+          outputSampleCount: payload.outputSampleCount,
+          inputClippedCount: payload.inputClippedCount,
+          outputClippedCount: payload.outputClippedCount,
+          nonFiniteInputCount: payload.nonFiniteInputCount,
+          resamplingLatencyMs: payload.resamplingLatencyMs,
+          ...(payload.seq === 1 && payload.filterConfig
+            ? { filterConfig: payload.filterConfig }
+            : {})
         })
       }
 
@@ -298,6 +337,25 @@ export function createAudioCaptureController(
     }
   }
 
+  async function ensureCapturing(deviceId?: string): Promise<void> {
+    const requestedDeviceId = deviceId || 'default'
+    const tracks = mediaStream?.getAudioTracks() ?? []
+    const hasLiveTrack = tracks.some((t) => t.readyState === 'live')
+    if (
+      capturing &&
+      capturedDeviceId === requestedDeviceId &&
+      hasLiveTrack &&
+      audioContext &&
+      audioContext.state !== 'closed'
+    ) {
+      if (audioContext.state === 'suspended') {
+        await audioContext.resume()
+      }
+      return
+    }
+    await startCapture(deviceId)
+  }
+
   async function stopCapture(): Promise<void> {
     await cleanupAudioGraph()
   }
@@ -305,6 +363,7 @@ export function createAudioCaptureController(
   return {
     enumerateAudioInputs,
     startCapture,
+    ensureCapturing,
     stopCapture,
     isCapturing: () => capturing,
     dispose: () => {

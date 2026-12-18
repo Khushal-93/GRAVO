@@ -1,0 +1,151 @@
+{
+  "version": "1.0.0",
+  "description": "Phase 4J curated multilingual ground-truth corpus with synthetic/realistic ASR error hypotheses and clean controls for WER/CER, false correction rate, and entity preservation benchmarking.",
+  "items": [
+    {
+      "id": "en_convo_clean_01",
+      "language": "en",
+      "category": "everyday_english_control",
+      "isCleanControl": true,
+      "forceLlmEvaluation": false,
+      "rawTranscript": "Please check what time the meeting starts tomorrow.",
+      "expectedTranscript": "Please check what time the meeting starts tomorrow.",
+      "protectedTokens": []
+    },
+    {
+      "id": "en_cmd_clean_02",
+      "language": "en",
+      "category": "technical_command_control",
+      "isCleanControl": true,
+      "forceLlmEvaluation": false,
+      "rawTranscript": "Run pnpm test in C:\\Users\\Khushal\\GRAVO and check port 11434.",
+      "expectedTranscript": "Run pnpm test in C:\\Users\\Khushal\\GRAVO and check port 11434.",
+      "protectedTokens": ["pnpm test", "C:\\Users\\Khushal\\GRAVO", "11434"]
+    },
+    {
+      "id": "en_gravo_tech_01",
+      "language": "en",
+      "category": "gravo_terminology",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Please check why graveau failed in typescrip using olama and elektron.",
+      "expectedTranscript": "Please check why GRAVO failed in TypeScript using Ollama and Electron.",
+      "protectedTokens": []
+    },
+    {
+      "id": "en_gravo_voice_02",
+      "language": "en",
+      "category": "gravo_terminology",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Compare co co row and see hero vad inside sherpa onyx with wispr.",
+      "expectedTranscript": "Compare Kokoro and Silero VAD inside sherpa-onnx with Whisper.",
+      "protectedTokens": []
+    },
+    {
+      "id": "en_entities_01",
+      "language": "en",
+      "category": "urls_paths_entities",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Open https://docs.gravo.dev and inspect src/main/voice/voiceWorker.ts for sarwam v2.0.4 at ₹0.49.",
+      "expectedTranscript": "Open https://docs.gravo.dev and inspect src/main/voice/voiceWorker.ts for Sarvam v2.0.4 at ₹0.49.",
+      "protectedTokens": [
+        "https://docs.gravo.dev",
+        "src/main/voice/voiceWorker.ts",
+        "v2.0.4",
+        "₹0.49"
+      ]
+    },
+    {
+      "id": "hi_everyday_clean_01",
+      "language": "hi",
+      "category": "everyday_hindi_control",
+      "isCleanControl": true,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "नमस्ते आज का मौसम कैसा है और क्या मीटिंग समय पर है?",
+      "expectedTranscript": "नमस्ते आज का मौसम कैसा है और क्या मीटिंग समय पर है?",
+      "protectedTokens": []
+    },
+    {
+      "id": "hi_tech_01",
+      "language": "hi",
+      "category": "technical_hindi_english",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "कृपया graveau में olama और typescrip का स्टेटस बताइए।",
+      "expectedTranscript": "कृपया GRAVO में Ollama और TypeScript का स्टेटस बताइए।",
+      "protectedTokens": []
+    },
+    {
+      "id": "mr_everyday_clean_01",
+      "language": "mr",
+      "category": "everyday_marathi_control",
+      "isCleanControl": true,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "नमस्कार कृपया आजची प्रणाली स्थिती आणि मायक्रोफोन तपासणी सांगा.",
+      "expectedTranscript": "नमस्कार कृपया आजची प्रणाली स्थिती आणि मायक्रोफोन तपासणी सांगा.",
+      "protectedTokens": []
+    },
+    {
+      "id": "mr_tech_01",
+      "language": "mr",
+      "category": "technical_marathi_english",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "कृपया elektron आणि olama ची स्थिती तपासा.",
+      "expectedTranscript": "कृपया Electron आणि Ollama ची स्थिती तपासा.",
+      "protectedTokens": []
+    },
+    {
+      "id": "hinglish_roman_01",
+      "language": "hinglish",
+      "category": "romanized_hinglish",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Bhai elektron app open karo aur olama status check karke batao.",
+      "expectedTranscript": "Bhai Electron app open karo aur Ollama status check karke batao.",
+      "protectedTokens": []
+    },
+    {
+      "id": "hinglish_roman_clean_02",
+      "language": "hinglish",
+      "category": "romanized_hinglish_control",
+      "isCleanControl": true,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Aaj शाम को 5:30 PM पर Ollama और Whisper test karna hai.",
+      "expectedTranscript": "Aaj शाम को 5:30 PM पर Ollama और Whisper test karna hai.",
+      "protectedTokens": ["5:30 PM"]
+    },
+    {
+      "id": "hinglish_devanagari_mix_01",
+      "language": "hinglish",
+      "category": "devanagari_english_mixed",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "आज हम graveau के local whispr और sarwam STT को test कर रहे हैं।",
+      "expectedTranscript": "आज हम GRAVO के local Whisper और Sarvam STT को test कर रहे हैं।",
+      "protectedTokens": []
+    },
+    {
+      "id": "en_phonetic_llm_01",
+      "language": "en",
+      "category": "contextual_phonetic_repair",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Check the mic row phone input level on lap top.",
+      "expectedTranscript": "Check the microphone input level on laptop.",
+      "protectedTokens": []
+    },
+    {
+      "id": "hinglish_phonetic_llm_01",
+      "language": "hinglish",
+      "category": "hinglish_contextual_repair",
+      "isCleanControl": false,
+      "forceLlmEvaluation": true,
+      "rawTranscript": "Bhai mere lap top ka mic row phone test karke batao.",
+      "expectedTranscript": "Bhai mere laptop ka microphone test karke batao.",
+      "protectedTokens": []
+    }
+  ]
+}

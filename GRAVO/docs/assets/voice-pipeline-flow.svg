@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="GRAVO End-to-End Voice Pipeline Animation">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .flowDash { stroke-dasharray: 6 6; animation: dashFlow 1.8s linear infinite; }
+      .cardPulse1 { animation: nodeGlow 5.4s ease-in-out 0.0s infinite; }
+      .cardPulse2 { animation: nodeGlow 5.4s ease-in-out 0.9s infinite; }
+      .cardPulse3 { animation: nodeGlow 5.4s ease-in-out 1.8s infinite; }
+      .cardPulse4 { animation: nodeGlow 5.4s ease-in-out 2.7s infinite; }
+      .cardPulse5 { animation: nodeGlow 5.4s ease-in-out 3.6s infinite; }
+      .cardPulse6 { animation: nodeGlow 5.4s ease-in-out 4.5s infinite; }
+      @keyframes dashFlow { to { stroke-dashoffset: -24; } }
+      @keyframes nodeGlow { 0%, 70%, 100% { stroke: #27272a; } 18% { stroke: #e4e4e7; } }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="279" rx="16" fill="#09090b" stroke="#27272a" />
+
+  <!-- Privacy Zone Background -->
+  <rect x="24" y="20" width="952" height="218" rx="12" fill="#111114" stroke="#27272a" stroke-dasharray="4 4" />
+  <text x="40" y="42" class="mono" font-size="11" fill="#a1a1aa">
+    LOCAL PRIVACY ZONE // RAW PCM &amp; VAD STAY STRICTLY ON-DEVICE
+  </text>
+
+  <!-- Cloud / Hybrid Boundary -->
+  <rect x="990" y="20" width="186" height="218" rx="12" fill="#141418" stroke="#3f3f46" />
+  <text x="1006" y="42" class="mono" font-size="11" fill="#d4d4d8">AI ROUTER // TEXT ONLY</text>
+
+  <!-- Animated Connector Paths -->
+  <g fill="none" stroke="#71717a" stroke-width="2">
+    <line class="flowDash" x1="176" y1="128" x2="210" y2="128" />
+    <line class="flowDash" x1="362" y1="128" x2="396" y2="128" />
+    <line class="flowDash" x1="548" y1="128" x2="582" y2="128" />
+    <line class="flowDash" x1="756" y1="128" x2="790" y2="128" />
+    <line class="flowDash" x1="956" y1="128" x2="1004" y2="128" stroke="#e4e4e7" />
+  </g>
+
+  <!-- Moving Signal Packet Dots -->
+  <circle cy="128" r="3.5" fill="#fafafa">
+    <animate attributeName="cx" values="98;290;470;668;874;1082" dur="5.4s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0;1;1;1;1;0" dur="5.4s" repeatCount="indefinite" />
+  </circle>
+
+  <!-- Stage 1: Capture -->
+  <g transform="translate(36, 70)">
+    <rect class="cardPulse1" width="140" height="116" rx="10" fill="#18181b" stroke="#27272a" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#71717a">01 // RENDERER</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">Mic Capture</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#a1a1aa">getUserMedia</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#a1a1aa">44.1 / 48 kHz</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#71717a">Audio-only perm</text>
+  </g>
+
+  <!-- Stage 2: AudioWorklet Resampler -->
+  <g transform="translate(210, 70)">
+    <rect class="cardPulse2" width="152" height="116" rx="10" fill="#18181b" stroke="#27272a" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#71717a">02 // WORKLET</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">Sinc Resampler</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#a1a1aa">Blackman Polyphase</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#a1a1aa">16 kHz Float32</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#71717a">512-sample frames</text>
+  </g>
+
+  <!-- Stage 3: MessagePort IPC -->
+  <g transform="translate(396, 70)">
+    <rect class="cardPulse3" width="152" height="116" rx="10" fill="#18181b" stroke="#27272a" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#71717a">03 // MAIN IPC</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">MessagePort</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#a1a1aa">senderFrame check</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#a1a1aa">100 fps rate cap</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#71717a">Session ID guard</text>
+  </g>
+
+  <!-- Stage 4: Silero VAD + Pre-Speech Recovery -->
+  <g transform="translate(582, 70)">
+    <rect class="cardPulse4" width="174" height="116" rx="10" fill="#18181b" stroke="#27272a" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#71717a">04 // UTILITY PROC</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">Silero VAD + Ring</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#a1a1aa">Thresh 0.5 · EOT 650ms</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#a1a1aa">+500ms Pre-Speech</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#71717a">0-overlap stitch</text>
+  </g>
+
+  <!-- Stage 5: Whisper base.en INT8 -->
+  <g transform="translate(790, 70)">
+    <rect class="cardPulse5" width="166" height="116" rx="10" fill="#18181b" stroke="#27272a" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#71717a">05 // LOCAL STT</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">Whisper base.en</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#a1a1aa">INT8 ONNX Runtime</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#a1a1aa">SHA-256 Verified</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#71717a">30s max utterance</text>
+  </g>
+
+  <!-- Stage 6: Moss / Ollama ProviderManager -->
+  <g transform="translate(1004, 70)">
+    <rect class="cardPulse6" width="158" height="116" rx="10" fill="#18181b" stroke="#52525b" stroke-width="1.5" />
+    <text x="14" y="26" class="mono" font-size="10" fill="#a1a1aa">06 // PROVIDERS</text>
+    <text x="14" y="50" class="sans" font-size="14" font-weight="700" fill="#fafafa">Moss -> Ollama</text>
+    <text x="14" y="72" class="mono" font-size="11" fill="#d4d4d8">Primary: Moss Cloud</text>
+    <text x="14" y="88" class="mono" font-size="11" fill="#d4d4d8">Fallback: Ollama</text>
+    <text x="14" y="104" class="mono" font-size="10" fill="#a1a1aa">Central system prompt</text>
+  </g>
+
+  <!-- Footer Legend -->
+  <text x="36" y="262" class="mono" font-size="11" fill="#71717a">
+    VoiceOrb &amp; ParticleAgent reflect live normalized PCM RMS levels [0, 1] during listening and transition cleanly through processing and idle states.
+  </text>
+</svg>

@@ -1,9 +1,26 @@
+import type { SpeechProviderConsentSettings, SpeechProvidersSnapshot } from './speechProviders'
 import type {
+  TranscriptCorrectionRuntimeStatus,
+  TranscriptCorrectionSettings
+} from './transcriptCorrection'
+import type {
+  AudioFrameMeta,
   ReportVoiceDeviceStatusRequest,
   SelectVoiceDeviceRequest,
+  StartTtsSessionRequest,
+  StartTtsSessionResponse,
   StartVoiceSessionRequest,
   StartVoiceSessionResponse,
+  StopTtsSessionRequest,
   StopVoiceSessionRequest,
+  SynthesizeTtsChunkRequest,
+  SynthesizeTtsChunkResponse,
+  TtsRuntimeStatus,
+  TtsSessionState,
+  TtsStateChangedEvent,
+  TtsStreamAudioChunkEvent,
+  TtsStreamCompletedEvent,
+  UpdateTtsSettingsRequest,
   VoiceRuntimeStatus,
   VoiceStateChangedEvent,
   VoiceTranscriptEvent,
@@ -33,7 +50,17 @@ export const GRAVO_IPC_CHANNELS = {
   VOICE_START_SESSION: 'gravo:voice:start-session',
   VOICE_STOP_SESSION: 'gravo:voice:stop-session',
   VOICE_SELECT_DEVICE: 'gravo:voice:select-device',
-  VOICE_REPORT_DEVICE_STATUS: 'gravo:voice:report-device-status'
+  VOICE_REPORT_DEVICE_STATUS: 'gravo:voice:report-device-status',
+  TTS_GET_STATUS: 'gravo:tts:get-status',
+  TTS_UPDATE_SETTINGS: 'gravo:tts:update-settings',
+  TTS_START_SESSION: 'gravo:tts:start-session',
+  TTS_SYNTHESIZE_CHUNK: 'gravo:tts:synthesize-chunk',
+  TTS_STOP_SESSION: 'gravo:tts:stop-session',
+  TTS_REPORT_PLAYBACK_STATE: 'gravo:tts:report-playback-state',
+  SPEECH_PROVIDERS_GET_STATUS: 'gravo:speech:providers-get-status',
+  SPEECH_PROVIDERS_UPDATE_SETTINGS: 'gravo:speech:providers-update-settings',
+  TRANSCRIPT_CORRECTION_GET_STATUS: 'gravo:voice:correction-get-status',
+  TRANSCRIPT_CORRECTION_UPDATE_SETTINGS: 'gravo:voice:correction-update-settings'
 } as const
 
 export const GRAVO_VOICE_EVENT_CHANNELS = {
@@ -41,7 +68,10 @@ export const GRAVO_VOICE_EVENT_CHANNELS = {
   STATE_CHANGED: 'gravo:voice:state-changed',
   VAD_EVENT: 'gravo:voice:vad-event',
   STT_RESULT: 'gravo:voice:stt-result',
-  TURN_COMPLETED: 'gravo:voice:turn-completed'
+  TURN_COMPLETED: 'gravo:voice:turn-completed',
+  TTS_STATE_CHANGED: 'gravo:tts:state-changed',
+  TTS_AUDIO_CHUNK: 'gravo:tts:audio-chunk',
+  TTS_STREAM_COMPLETED: 'gravo:tts:stream-completed'
 } as const
 
 export type GravoIpcChannel = (typeof GRAVO_IPC_CHANNELS)[keyof typeof GRAVO_IPC_CHANNELS]
@@ -188,11 +218,40 @@ export interface GravoBridgeApi {
       sessionId: string,
       sampleRate: number,
       samples: Float32Array,
-      meta?: { seq?: number; sourceSampleRate?: number }
+      meta?: AudioFrameMeta
     ) => boolean
     onStateChanged: (listener: (event: VoiceStateChangedEvent) => void) => () => void
     onVadEvent: (listener: (event: VoiceVadEvent) => void) => () => void
     onTranscript: (listener: (event: VoiceTranscriptEvent) => void) => () => void
     onTurnCompleted: (listener: (event: VoiceTurnCompletedEvent) => void) => () => void
+  }
+  tts: {
+    getStatus: () => Promise<IpcResult<TtsRuntimeStatus>>
+    updateSettings: (patch: UpdateTtsSettingsRequest) => Promise<IpcResult<TtsRuntimeStatus>>
+    startSession: (req: StartTtsSessionRequest) => Promise<IpcResult<StartTtsSessionResponse>>
+    synthesizeChunk: (
+      req: SynthesizeTtsChunkRequest
+    ) => Promise<IpcResult<SynthesizeTtsChunkResponse>>
+    stopSession: (req: StopTtsSessionRequest) => Promise<IpcResult<{ stopped: boolean }>>
+    reportPlaybackState: (req: {
+      sessionId: string
+      state: TtsSessionState
+      errorMessage?: string
+    }) => Promise<IpcResult<TtsRuntimeStatus>>
+    onStateChanged: (listener: (event: TtsStateChangedEvent) => void) => () => void
+    onAudioChunk: (listener: (event: TtsStreamAudioChunkEvent) => void) => () => void
+    onStreamCompleted: (listener: (event: TtsStreamCompletedEvent) => void) => () => void
+  }
+  speechProviders: {
+    getSnapshot: () => Promise<IpcResult<SpeechProvidersSnapshot>>
+    updateSettings: (
+      patch: Partial<SpeechProviderConsentSettings>
+    ) => Promise<IpcResult<SpeechProvidersSnapshot>>
+  }
+  transcriptCorrection: {
+    getStatus: () => Promise<IpcResult<TranscriptCorrectionRuntimeStatus>>
+    updateSettings: (
+      patch: Partial<TranscriptCorrectionSettings>
+    ) => Promise<IpcResult<TranscriptCorrectionRuntimeStatus>>
   }
 }

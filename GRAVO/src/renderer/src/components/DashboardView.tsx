@@ -1,6 +1,10 @@
 import { useState, type JSX } from 'react'
 import { ChevronDown, ChevronRight, Settings, Trash2 } from 'lucide-react'
-import type { VoiceProcessingStage, VoiceSessionState } from '../../../shared/voice'
+import type {
+  TtsSessionState,
+  VoiceProcessingStage,
+  VoiceSessionState
+} from '../../../shared/voice'
 import { ChatThread } from './ChatThread'
 import { CommandBar, type CommandSubmitOutcome } from './CommandBar'
 import { VoiceOrb } from './VoiceOrb'
@@ -12,6 +16,7 @@ interface DashboardViewProps {
   voiceState: VoiceSessionState
   voiceProcessingStage: VoiceProcessingStage
   voiceNotice: string | null
+  ttsState: TtsSessionState
   reducedMotion: boolean
   isSubmittingPrompt: boolean
   pendingPrompt: string | null
@@ -21,6 +26,7 @@ interface DashboardViewProps {
   onSubmitCommand: (text: string) => Promise<CommandSubmitOutcome>
   onToggleVoice: () => Promise<void>
   onStopVoice: () => Promise<void>
+  onStopTts: () => Promise<void>
   onNavigate: (section: NavSection) => void
 }
 
@@ -30,6 +36,7 @@ export function DashboardView({
   voiceState,
   voiceProcessingStage,
   voiceNotice,
+  ttsState,
   reducedMotion,
   isSubmittingPrompt,
   pendingPrompt,
@@ -39,6 +46,7 @@ export function DashboardView({
   onSubmitCommand,
   onToggleVoice,
   onStopVoice,
+  onStopTts,
   onNavigate
 }: DashboardViewProps): JSX.Element {
   const [previewCollapsed, setPreviewCollapsed] = useState(false)
@@ -116,9 +124,11 @@ export function DashboardView({
           voiceState={voiceState}
           voiceProcessingStage={voiceProcessingStage}
           voiceNotice={voiceNotice}
+          ttsState={ttsState}
           onSubmitCommand={onSubmitCommand}
           onToggleVoice={onToggleVoice}
           onStopVoice={onStopVoice}
+          onStopTts={onStopTts}
         />
 
         {backendError && (

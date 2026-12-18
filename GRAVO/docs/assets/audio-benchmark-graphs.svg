@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 410" width="1200" height="410" role="img" aria-label="GRAVO Audio Pipeline Frequency Response and Benchmark Graphs">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .curveDraw { stroke-dasharray: 900; stroke-dashoffset: 900; animation: drawLine 2.4s ease-out forwards; }
+      .barGrow { transform-box: fill-box; transform-origin: center bottom; animation: growUp 1.2s ease-out forwards; }
+      @keyframes drawLine { to { stroke-dashoffset: 0; } }
+      @keyframes growUp { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="409" rx="16" fill="#09090b" stroke="#27272a" />
+
+  <!-- LEFT PANEL: Anti-Aliasing FIR Magnitude Response -->
+  <g transform="translate(28, 24)">
+    <rect width="558" height="362" rx="12" fill="#111114" stroke="#27272a" />
+    <text x="22" y="32" class="sans" font-size="16" font-weight="700" fill="#fafafa">
+      Windowed-Sinc Polyphase Resampler Response
+    </text>
+    <text x="22" y="52" class="mono" font-size="11" fill="#a1a1aa">
+      Measured 48 kHz / 44.1 kHz -&gt; 16 kHz Gain (dB) · Nyquist = 8 kHz
+    </text>
+
+    <!-- Plot Box: x from 70..526 (w=456), y from 80..300 (h=220) -->
+    <!-- Y-axis 0 dB -> -240 dB (60 dB per 55px) -->
+    <g stroke="#27272a" stroke-width="1">
+      <line x1="70" y1="80" x2="526" y2="80" />
+      <line x1="70" y1="135" x2="526" y2="135" stroke-dasharray="3 4" />
+      <line x1="70" y1="190" x2="526" y2="190" stroke-dasharray="3 4" />
+      <line x1="70" y1="245" x2="526" y2="245" stroke-dasharray="3 4" />
+      <line x1="70" y1="300" x2="526" y2="300" />
+      <!-- Vertical Frequency Lines: 0, 4k, 8k(Nyquist), 12k, 16k, 20k -->
+      <!-- x(f) = 70 + (f / 20000) * 456 -->
+      <line x1="70" y1="80" x2="70" y2="300" />
+      <line x1="161.2" y1="80" x2="161.2" y2="300" stroke-dasharray="3 4" />
+      <line x1="252.4" y1="80" x2="252.4" y2="300" stroke="#a1a1aa" stroke-dasharray="5 4" />
+      <line x1="343.6" y1="80" x2="343.6" y2="300" stroke-dasharray="3 4" />
+      <line x1="434.8" y1="80" x2="434.8" y2="300" stroke-dasharray="3 4" />
+      <line x1="526" y1="80" x2="526" y2="300" />
+    </g>
+
+    <!-- Y Labels -->
+    <g class="mono" font-size="10" fill="#71717a" text-anchor="end">
+      <text x="62" y="84">0 dB</text>
+      <text x="62" y="139">-60 dB</text>
+      <text x="62" y="194">-120 dB</text>
+      <text x="62" y="249">-180 dB</text>
+      <text x="62" y="304">-240 dB</text>
+    </g>
+
+    <!-- X Labels -->
+    <g class="mono" font-size="10" fill="#71717a" text-anchor="middle">
+      <text x="70" y="318">0.3k</text>
+      <text x="161.2" y="318">4 kHz</text>
+      <text x="252.4" y="318" fill="#e4e4e7">8 kHz</text>
+      <text x="343.6" y="318">12 kHz</text>
+      <text x="434.8" y="318">16 kHz</text>
+      <text x="526" y="318">20 kHz</text>
+    </g>
+    <text x="260" y="96" class="mono" font-size="10" fill="#d4d4d8">NYQUIST LIMIT (8 kHz)</text>
+
+    <!-- Unfiltered Point-Decimation Aliasing Reference (0 dB flat above 8kHz) -->
+    <line x1="70" y1="82" x2="526" y2="82" stroke="#52525b" stroke-width="1.5" stroke-dasharray="4 4" />
+
+    <!-- 44.1 kHz -> 16 kHz Measured Curve (y = 80 + (-dB/240)*220):
+      300Hz: 0 -> 80 | 1k: 0 -> 80 | 4k: 0 -> 80 | 6k: -0.28 -> 80.3 | 8k: -126.48 -> 195.9 | 10k: -93.24 -> 165.5 | 12k: -98.92 -> 170.7 | 16k: -129.05 -> 198.3 | 20k: -124.87 -> 194.5 -->
+    <polyline
+      class="curveDraw"
+      fill="none"
+      stroke="#a1a1aa"
+      stroke-width="2.2"
+      points="76.8,80 92.8,80 161.2,80 206.8,80.3 252.4,195.9 298.0,165.5 343.6,170.7 434.8,198.3 526,194.5"
+    />
+
+    <!-- 48 kHz -> 16 kHz Measured Curve:
+      300Hz: 0 -> 80 | 1k: 0 -> 80 | 4k: 0 -> 80 | 6k: -0.31 -> 80.3 | 8k: -235.05 -> 295.5 | 10k: -118.61 -> 188.7 | 12k: -107.73 -> 178.8 | 16k: -223.62 -> 285.0 | 20k: -120.44 -> 190.4 -->
+    <polyline
+      class="curveDraw"
+      fill="none"
+      stroke="#fafafa"
+      stroke-width="2.6"
+      points="76.8,80 92.8,80 161.2,80 206.8,80.3 252.4,295.5 298.0,188.7 343.6,178.8 434.8,285.0 526,190.4"
+    />
+
+    <!-- Measured Data Dots (48 kHz) -->
+    <g fill="#fafafa">
+      <circle cx="92.8" cy="80" r="3" />
+      <circle cx="161.2" cy="80" r="3" />
+      <circle cx="206.8" cy="80.3" r="3" />
+      <circle cx="252.4" cy="295.5" r="3" />
+      <circle cx="298.0" cy="188.7" r="3" />
+      <circle cx="343.6" cy="178.8" r="3" />
+      <circle cx="434.8" cy="285.0" r="3" />
+      <circle cx="526" cy="190.4" r="3" />
+    </g>
+
+    <!-- Legend -->
+    <g transform="translate(72, 336)" class="mono" font-size="10.5">
+      <line x1="0" y1="4" x2="18" y2="4" stroke="#fafafa" stroke-width="2.5" />
+      <text x="24" y="8" fill="#fafafa">48 kHz FIR (&gt;=107 dB stop)</text>
+      <line x1="196" y1="4" x2="214" y2="4" stroke="#a1a1aa" stroke-width="2.2" />
+      <text x="220" y="8" fill="#a1a1aa">44.1 kHz FIR (&gt;=93 dB)</text>
+      <line x1="364" y1="4" x2="382" y2="4" stroke="#52525b" stroke-width="1.5" stroke-dasharray="3 3" />
+      <text x="388" y="8" fill="#71717a">Unfiltered</text>
+    </g>
+  </g>
+
+  <!-- RIGHT PANEL: 8k.wav Onset WER & Thread Scaling -->
+  <g transform="translate(614, 24)">
+    <rect width="558" height="362" rx="12" fill="#111114" stroke="#27272a" />
+    <text x="22" y="32" class="sans" font-size="16" font-weight="700" fill="#fafafa">
+      Pre-Speech Recovery &amp; Whisper Thread Scaling
+    </text>
+    <text x="22" y="52" class="mono" font-size="11" fill="#a1a1aa">
+      Left: 8k.wav WER Before/After · Right: CPU Decode Latency (ms)
+    </text>
+
+    <!-- Sub-chart Left: WER Comparison -->
+    <rect x="22" y="76" width="248" height="232" rx="8" fill="#09090b" stroke="#27272a" />
+    <text x="36" y="98" class="mono" font-size="11" fill="#d4d4d8">8k.wav ONSET WER (%)</text>
+    <line x1="42" y1="262" x2="250" y2="262" stroke="#27272a" />
+
+    <!-- Before Bar: 18.18% -->
+    <rect class="barGrow" x="58" y="138" width="44" height="124" rx="4" fill="#52525b" />
+    <text x="80" y="130" class="mono" font-size="12" font-weight="700" fill="#d4d4d8" text-anchor="middle">18.18%</text>
+    <text x="80" y="280" class="mono" font-size="10" fill="#a1a1aa" text-anchor="middle">Before</text>
+    <text x="80" y="293" class="mono" font-size="9" fill="#71717a" text-anchor="middle">0 ms pre</text>
+
+    <!-- After 16k/44.1k/48k Bar: 0.00% -->
+    <rect class="barGrow" x="128" y="254" width="102" height="8" rx="3" fill="#fafafa" />
+    <text x="179" y="242" class="mono" font-size="13" font-weight="700" fill="#fafafa" text-anchor="middle">0.00% WER</text>
+    <text x="179" y="280" class="mono" font-size="10" fill="#fafafa" text-anchor="middle">After (+500ms)</text>
+    <text x="179" y="293" class="mono" font-size="9" fill="#a1a1aa" text-anchor="middle">16 / 44.1 / 48 kHz</text>
+
+    <!-- Sub-chart Right: Decode Time by Threads -->
+    <rect x="284" y="76" width="252" height="232" rx="8" fill="#09090b" stroke="#27272a" />
+    <text x="298" y="98" class="mono" font-size="11" fill="#d4d4d8">WHISPER DECODE TIME (ms)</text>
+    <line x1="302" y1="262" x2="518" y2="262" stroke="#27272a" />
+
+    <!-- Max bar ~3708 ms => 140px height -->
+    <!-- 1 thread: 0.wav=1993ms (75px), 1.wav=3708ms (140px) -->
+    <rect class="barGrow" x="314" y="187" width="18" height="75" rx="3" fill="#e4e4e7" />
+    <rect class="barGrow" x="334" y="122" width="18" height="140" rx="3" fill="#52525b" />
+    <text x="333" y="280" class="mono" font-size="10" fill="#a1a1aa" text-anchor="middle">1 thr</text>
+    <text x="333" y="114" class="mono" font-size="9" fill="#71717a" text-anchor="middle">3.71s</text>
+
+    <!-- 2 threads (default): 0.wav=823ms (31px), 1.wav=1960ms (74px) -->
+    <rect class="barGrow" x="386" y="231" width="18" height="31" rx="3" fill="#fafafa" />
+    <rect class="barGrow" x="406" y="188" width="18" height="74" rx="3" fill="#71717a" />
+    <text x="405" y="280" class="mono" font-size="10" fill="#fafafa" font-weight="700" text-anchor="middle">2 thr*</text>
+    <text x="405" y="180" class="mono" font-size="9" fill="#d4d4d8" text-anchor="middle">1.96s</text>
+
+    <!-- 4 threads: 0.wav=612ms (23px), 1.wav=1690ms (64px) -->
+    <rect class="barGrow" x="458" y="239" width="18" height="23" rx="3" fill="#e4e4e7" />
+    <rect class="barGrow" x="478" y="198" width="18" height="64" rx="3" fill="#52525b" />
+    <text x="477" y="280" class="mono" font-size="10" fill="#a1a1aa" text-anchor="middle">4 thr</text>
+    <text x="477" y="190" class="mono" font-size="9" fill="#71717a" text-anchor="middle">1.69s</text>
+
+    <!-- Footer Legend -->
+    <g transform="translate(26, 336)" class="mono" font-size="10.5">
+      <rect x="0" y="-4" width="10" height="10" rx="2" fill="#fafafa" />
+      <text x="16" y="5" fill="#e4e4e7">0.wav (6.2s speech)</text>
+      <rect x="176" y="-4" width="10" height="10" rx="2" fill="#71717a" />
+      <text x="192" y="5" fill="#a1a1aa">1.wav (17.4s speech) · *Default balanced thread setting</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,437 @@
+{
+  "timestamp": "2026-12-18T19:54:34.973Z",
+  "dsp": {
+    "rates": {
+      "44100": {
+        "legacyBlackman": {
+          "cpu": {
+            "srcRate": 44100,
+            "durationSec": 10,
+            "expectedSamples": 160000,
+            "actualSamples": 160000,
+            "sampleError": 0,
+            "cpuMs": 19.29,
+            "cpuMsPerSecAudio": 1.929,
+            "taps": 91,
+            "cutoffHz": 6800,
+            "groupDelayMs": 1.02
+          },
+          "passbandDb": {
+            "300": 0,
+            "1000": 0,
+            "3000": 0,
+            "5000": 0,
+            "6500": -2.54,
+            "7000": -9.64
+          },
+          "stopbandDb": {
+            "8000": -126.48,
+            "9000": -94.85,
+            "10000": -93.24,
+            "12000": -98.92,
+            "16000": -129.05,
+            "20000": -124.87
+          }
+        },
+        "upgradedKaiser": {
+          "cpu": {
+            "srcRate": 44100,
+            "durationSec": 10,
+            "expectedSamples": 160000,
+            "actualSamples": 160000,
+            "sampleError": 0,
+            "cpuMs": 36.58,
+            "cpuMsPerSecAudio": 3.658,
+            "taps": 201,
+            "cutoffHz": 7480,
+            "groupDelayMs": 2.268
+          },
+          "passbandDb": {
+            "300": 0,
+            "1000": 0,
+            "3000": 0,
+            "5000": 0,
+            "6500": 0,
+            "7000": 0
+          },
+          "stopbandDb": {
+            "8000": -100.14,
+            "9000": -91.32,
+            "10000": -86.85,
+            "12000": -102.61,
+            "16000": -99.67,
+            "20000": -96.97
+          }
+        }
+      },
+      "48000": {
+        "legacyBlackman": {
+          "cpu": {
+            "srcRate": 48000,
+            "durationSec": 10,
+            "expectedSamples": 160000,
+            "actualSamples": 160000,
+            "sampleError": 0,
+            "cpuMs": 18.91,
+            "cpuMsPerSecAudio": 1.891,
+            "taps": 97,
+            "cutoffHz": 6800,
+            "groupDelayMs": 1
+          },
+          "passbandDb": {
+            "300": 0,
+            "1000": 0,
+            "3000": 0,
+            "5000": 0,
+            "6500": -2.59,
+            "7000": -9.55
+          },
+          "stopbandDb": {
+            "8000": -235.12,
+            "9000": -92.63,
+            "10000": -118.61,
+            "12000": -107.73,
+            "16000": -223.68,
+            "20000": -120.44
+          }
+        },
+        "upgradedKaiser": {
+          "cpu": {
+            "srcRate": 48000,
+            "durationSec": 10,
+            "expectedSamples": 160000,
+            "actualSamples": 160000,
+            "sampleError": 0,
+            "cpuMs": 40.47,
+            "cpuMsPerSecAudio": 4.047,
+            "taps": 217,
+            "cutoffHz": 7480,
+            "groupDelayMs": 2.25
+          },
+          "passbandDb": {
+            "300": 0,
+            "1000": 0,
+            "3000": 0,
+            "5000": 0,
+            "6500": 0,
+            "7000": 0
+          },
+          "stopbandDb": {
+            "8000": -234.84,
+            "9000": -99.51,
+            "10000": -86.9,
+            "12000": -101.04,
+            "16000": -223.59,
+            "20000": -98.36
+          }
+        }
+      }
+    }
+  },
+  "sttComparison": {
+    "available": true,
+    "corpusCount": 9,
+    "summary": {
+      "linear48kMeanWer": 0.1338,
+      "linear48kMeanCer": 0.0371,
+      "legacyBlackman48kMeanWer": 0.1338,
+      "legacyBlackman48kMeanCer": 0.0405,
+      "kaiser48kMeanWer": 0.1338,
+      "kaiser48kMeanCer": 0.0371,
+      "kaiser441kMeanWer": 0.1338,
+      "kaiser441kMeanCer": 0.0371,
+      "ultrasonicStressLinearMeanWer": 0.2348,
+      "ultrasonicStressKaiserMeanWer": 0.1338
+    },
+    "items": [
+      {
+        "id": "en_in_convo_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "legacyBlackman48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "kaiser48k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.394
+        },
+        "kaiser441k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.399
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0,
+          "cer": 0
+        }
+      },
+      {
+        "id": "en_tech_vocab_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0.5833,
+          "cer": 0.0805
+        },
+        "legacyBlackman48k": {
+          "wer": 0.5833,
+          "cer": 0.0805
+        },
+        "kaiser48k": {
+          "wer": 0.5833,
+          "cer": 0.0805,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.392
+        },
+        "kaiser441k": {
+          "wer": 0.5833,
+          "cer": 0.0805,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.399
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0.5833,
+          "cer": 0.1839
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0.5833,
+          "cer": 0.0805
+        }
+      },
+      {
+        "id": "en_entities_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0.2857,
+          "cer": 0.1856
+        },
+        "legacyBlackman48k": {
+          "wer": 0.2857,
+          "cer": 0.2165
+        },
+        "kaiser48k": {
+          "wer": 0.2857,
+          "cer": 0.1856,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.385
+        },
+        "kaiser441k": {
+          "wer": 0.2857,
+          "cer": 0.1856,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.397
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0.2857,
+          "cer": 0.1856
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0.2857,
+          "cer": 0.2165
+        }
+      },
+      {
+        "id": "en_short_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "legacyBlackman48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "kaiser48k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.471
+        },
+        "kaiser441k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.473
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0,
+          "cer": 0
+        }
+      },
+      {
+        "id": "en_long_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0.2727,
+          "cer": 0.0595
+        },
+        "legacyBlackman48k": {
+          "wer": 0.2727,
+          "cer": 0.0595
+        },
+        "kaiser48k": {
+          "wer": 0.2727,
+          "cer": 0.0595,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.48
+        },
+        "kaiser441k": {
+          "wer": 0.2727,
+          "cer": 0.0595,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.484
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0.2727,
+          "cer": 0.0595
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0.2727,
+          "cer": 0.0595
+        }
+      },
+      {
+        "id": "en_quiet_01",
+        "sourceType": "kokoro-corpus",
+        "linear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "legacyBlackman48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "kaiser48k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.48
+        },
+        "kaiser441k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.475
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0.9091,
+          "cer": 0.96
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0,
+          "cer": 0
+        }
+      },
+      {
+        "id": "human_wav_0.wav",
+        "sourceType": "human-speech-wav",
+        "linear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "legacyBlackman48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "kaiser48k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.479
+        },
+        "kaiser441k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.505
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0,
+          "cer": 0
+        }
+      },
+      {
+        "id": "human_wav_1.wav",
+        "sourceType": "human-speech-wav",
+        "linear48k": {
+          "wer": 0.0625,
+          "cer": 0.008
+        },
+        "legacyBlackman48k": {
+          "wer": 0.0625,
+          "cer": 0.008
+        },
+        "kaiser48k": {
+          "wer": 0.0625,
+          "cer": 0.008,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.475
+        },
+        "kaiser441k": {
+          "wer": 0.0625,
+          "cer": 0.008,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.481
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0.0625,
+          "cer": 0.008
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0.0625,
+          "cer": 0.008
+        }
+      },
+      {
+        "id": "human_wav_8k.wav",
+        "sourceType": "human-speech-wav",
+        "linear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "legacyBlackman48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "kaiser48k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.472
+        },
+        "kaiser441k": {
+          "wer": 0,
+          "cer": 0,
+          "seqContinuous": true,
+          "avgResamplingLatencyMs": 2.476
+        },
+        "ultrasonicStressLinear48k": {
+          "wer": 0,
+          "cer": 0
+        },
+        "ultrasonicStressKaiser48k": {
+          "wer": 0,
+          "cer": 0
+        }
+      }
+    ]
+  }
+}

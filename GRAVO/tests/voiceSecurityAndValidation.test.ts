@@ -120,6 +120,39 @@ test('validateAudioFramePacket rejects invalid sample rates, oversized frames, a
     ).ok,
     false
   )
+
+  const dirtySamples = new Float32Array(512).fill(0.25)
+  dirtySamples[0] = Number.NaN
+  dirtySamples[1] = 2.5
+  dirtySamples[2] = -2.5
+  const sanitizedCheck = validateAudioFramePacket(
+    {
+      sessionId: activeSession,
+      sampleRate: VOICE_SAMPLE_RATE,
+      samples: dirtySamples,
+      seq: 3,
+      sourceSampleRate: 48000,
+      deviceTrackSampleRate: 48000,
+      resamplingLatencyMs: 2.35,
+      filterConfig: {
+        windowType: 'kaiser',
+        beta: 6.8,
+        cutoffHz: 7480,
+        taps: 217,
+        phaseCount: 1,
+        groupDelayMs: 2.25
+      }
+    },
+    activeSession
+  )
+  assert.equal(sanitizedCheck.ok, true)
+  if (sanitizedCheck.ok) {
+    assert.equal(sanitizedCheck.value.samples[0], 0)
+    assert.equal(sanitizedCheck.value.samples[1], 1)
+    assert.equal(sanitizedCheck.value.samples[2], -1)
+    assert.equal(sanitizedCheck.value.deviceTrackSampleRate, 48000)
+    assert.equal(sanitizedCheck.value.filterConfig?.windowType, 'kaiser')
+  }
 })
 
 test('media permission policy enforces audio-only, trusted origin/frame, and active user-initiated session', () => {

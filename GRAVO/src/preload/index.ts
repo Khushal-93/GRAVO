@@ -9,13 +9,24 @@ import {
   type UpdateConfigRequest,
   type VoiceTurnCompletedEvent
 } from '../shared/ipc'
+import type { SpeechProviderConsentSettings } from '../shared/speechProviders'
+import type { TranscriptCorrectionSettings } from '../shared/transcriptCorrection'
 import {
   VOICE_MAX_FRAME_SAMPLES,
   VOICE_SAMPLE_RATE,
+  type AudioFrameMeta,
   type ReportVoiceDeviceStatusRequest,
   type SelectVoiceDeviceRequest,
+  type StartTtsSessionRequest,
   type StartVoiceSessionRequest,
+  type StopTtsSessionRequest,
   type StopVoiceSessionRequest,
+  type SynthesizeTtsChunkRequest,
+  type TtsSessionState,
+  type TtsStateChangedEvent,
+  type TtsStreamAudioChunkEvent,
+  type TtsStreamCompletedEvent,
+  type UpdateTtsSettingsRequest,
   type VoiceStateChangedEvent,
   type VoiceTranscriptEvent,
   type VoiceVadEvent
@@ -104,7 +115,7 @@ const gravoApi: GravoBridgeApi = {
       sessionId: string,
       sampleRate: number,
       samples: Float32Array,
-      meta?: { seq?: number; sourceSampleRate?: number }
+      meta?: AudioFrameMeta
     ): boolean => {
       if (
         !activeAudioPort ||
@@ -119,15 +130,89 @@ const gravoApi: GravoBridgeApi = {
       const copy = new Float32Array(samples)
       // Electron's MessagePortMain returns null for event.data when transferring an ArrayBuffer
       // from a renderer MessagePort; structured-clone the 512-sample Float32Array directly instead.
-      activeAudioPort.postMessage({
+      const packet: Record<string, unknown> = {
         sessionId,
         sampleRate,
-        samples: copy,
-        ...(typeof meta?.seq === 'number' && Number.isInteger(meta.seq) ? { seq: meta.seq } : {}),
-        ...(typeof meta?.sourceSampleRate === 'number' && Number.isFinite(meta.sourceSampleRate)
-          ? { sourceSampleRate: meta.sourceSampleRate }
-          : {})
-      })
+        samples: copy
+      }
+      if (meta) {
+        if (typeof meta.seq === 'number' && Number.isInteger(meta.seq) && meta.seq > 0) {
+          packet['seq'] = meta.seq
+        }
+        if (
+          typeof meta.sourceSampleRate === 'number' &&
+          Number.isFinite(meta.sourceSampleRate) &&
+          meta.sourceSampleRate >= 8000
+        ) {
+          packet['sourceSampleRate'] = meta.sourceSampleRate
+        }
+        if (
+          typeof meta.deviceTrackSampleRate === 'number' &&
+          Number.isFinite(meta.deviceTrackSampleRate) &&
+          meta.deviceTrackSampleRate >= 8000
+        ) {
+          packet['deviceTrackSampleRate'] = meta.deviceTrackSampleRate
+        }
+        if (typeof meta.inputRms === 'number' && Number.isFinite(meta.inputRms)) {
+          packet['inputRms'] = meta.inputRms
+        }
+        if (typeof meta.outputRms === 'number' && Number.isFinite(meta.outputRms)) {
+          packet['outputRms'] = meta.outputRms
+        }
+        if (
+          typeof meta.inputSampleCount === 'number' &&
+          Number.isInteger(meta.inputSampleCount) &&
+          meta.inputSampleCount >= 0
+        ) {
+          packet['inputSampleCount'] = meta.inputSampleCount
+        }
+        if (
+          typeof meta.outputSampleCount === 'number' &&
+          Number.isInteger(meta.outputSampleCount) &&
+          meta.outputSampleCount >= 0
+        ) {
+          packet['outputSampleCount'] = meta.outputSampleCount
+        }
+        if (
+          typeof meta.inputClippedCount === 'number' &&
+          Number.isInteger(meta.inputClippedCount) &&
+          meta.inputClippedCount >= 0
+        ) {
+          packet['inputClippedCount'] = meta.inputClippedCount
+        }
+        if (
+          typeof meta.outputClippedCount === 'number' &&
+          Number.isInteger(meta.outputClippedCount) &&
+          meta.outputClippedCount >= 0
+        ) {
+          packet['outputClippedCount'] = meta.outputClippedCount
+        }
+        if (
+          typeof meta.nonFiniteInputCount === 'number' &&
+          Number.isInteger(meta.nonFiniteInputCount) &&
+          meta.nonFiniteInputCount >= 0
+        ) {
+          packet['nonFiniteInputCount'] = meta.nonFiniteInputCount
+        }
+        if (
+          typeof meta.resamplingLatencyMs === 'number' &&
+          Number.isFinite(meta.resamplingLatencyMs) &&
+          meta.resamplingLatencyMs >= 0
+        ) {
+          packet['resamplingLatencyMs'] = meta.resamplingLatencyMs
+        }
+        if (meta.filterConfig && typeof meta.filterConfig === 'object') {
+          packet['filterConfig'] = {
+            windowType: String(meta.filterConfig.windowType),
+            beta: Number(meta.filterConfig.beta),
+            cutoffHz: Number(meta.filterConfig.cutoffHz),
+            taps: Number(meta.filterConfig.taps),
+            phaseCount: Number(meta.filterConfig.phaseCount),
+            groupDelayMs: Number(meta.filterConfig.groupDelayMs)
+          }
+        }
+      }
+      activeAudioPort.postMessage(packet)
       return true
     },
     onStateChanged: (listener: (event: VoiceStateChangedEvent) => void): (() => void) => {
@@ -158,6 +243,54 @@ const gravoApi: GravoBridgeApi = {
       ipcRenderer.on(GRAVO_VOICE_EVENT_CHANNELS.TURN_COMPLETED, wrapped)
       return () => ipcRenderer.removeListener(GRAVO_VOICE_EVENT_CHANNELS.TURN_COMPLETED, wrapped)
     }
+  },
+  tts: {
+    getStatus: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_GET_STATUS),
+    updateSettings: (patch: UpdateTtsSettingsRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_UPDATE_SETTINGS, patch),
+    startSession: (req: StartTtsSessionRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_START_SESSION, req),
+    synthesizeChunk: (req: SynthesizeTtsChunkRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_SYNTHESIZE_CHUNK, req),
+    stopSession: (req: StopTtsSessionRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_STOP_SESSION, req),
+    reportPlaybackState: (req: {
+      sessionId: string
+      state: TtsSessionState
+      errorMessage?: string
+    }) => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TTS_REPORT_PLAYBACK_STATE, req),
+    onStateChanged: (listener: (event: TtsStateChangedEvent) => void): (() => void) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, data: TtsStateChangedEvent): void => {
+        listener(data)
+      }
+      ipcRenderer.on(GRAVO_VOICE_EVENT_CHANNELS.TTS_STATE_CHANGED, wrapped)
+      return () => ipcRenderer.removeListener(GRAVO_VOICE_EVENT_CHANNELS.TTS_STATE_CHANGED, wrapped)
+    },
+    onAudioChunk: (listener: (event: TtsStreamAudioChunkEvent) => void): (() => void) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, data: TtsStreamAudioChunkEvent): void => {
+        listener(data)
+      }
+      ipcRenderer.on(GRAVO_VOICE_EVENT_CHANNELS.TTS_AUDIO_CHUNK, wrapped)
+      return () => ipcRenderer.removeListener(GRAVO_VOICE_EVENT_CHANNELS.TTS_AUDIO_CHUNK, wrapped)
+    },
+    onStreamCompleted: (listener: (event: TtsStreamCompletedEvent) => void): (() => void) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, data: TtsStreamCompletedEvent): void => {
+        listener(data)
+      }
+      ipcRenderer.on(GRAVO_VOICE_EVENT_CHANNELS.TTS_STREAM_COMPLETED, wrapped)
+      return () =>
+        ipcRenderer.removeListener(GRAVO_VOICE_EVENT_CHANNELS.TTS_STREAM_COMPLETED, wrapped)
+    }
+  },
+  speechProviders: {
+    getSnapshot: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_GET_STATUS),
+    updateSettings: (patch: Partial<SpeechProviderConsentSettings>) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_UPDATE_SETTINGS, patch)
+  },
+  transcriptCorrection: {
+    getStatus: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_GET_STATUS),
+    updateSettings: (patch: Partial<TranscriptCorrectionSettings>) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS, patch)
   }
 }
 

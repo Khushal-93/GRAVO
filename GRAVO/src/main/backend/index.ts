@@ -20,14 +20,26 @@ import {
   type SystemStatusService
 } from './services/systemStatusService'
 import { createTaskService, type TaskService } from './services/taskService'
+import { createTtsSessionManager, type TtsSessionManager } from './services/ttsSessionManager'
 import {
   createVoiceSessionManager,
   type ChannelPairLike,
   type VoiceSessionManager,
   type VoiceWorkerLike
 } from './services/voiceSessionManager'
+import {
+  createSpeechProviderRegistry,
+  type SpeechProviderRegistry
+} from '../voice/speechProviderRegistry'
+import {
+  createTranscriptCorrectionService,
+  type TranscriptCorrectionService
+} from '../voice/transcriptCorrectionService'
 import type { VoiceTurnCompletedEvent } from '../../shared/ipc'
 import type {
+  TtsStateChangedEvent,
+  TtsStreamAudioChunkEvent,
+  TtsStreamCompletedEvent,
   VoiceStateChangedEvent,
   VoiceTranscriptEvent,
   VoiceVadEvent
@@ -43,6 +55,9 @@ export interface BackendServices {
   tasks: TaskService
   config: ConfigService
   voice: VoiceSessionManager
+  tts: TtsSessionManager
+  speechProviders: SpeechProviderRegistry
+  transcriptCorrection: TranscriptCorrectionService
 }
 
 function createNoopChannel(): ChannelPairLike {
@@ -70,10 +85,17 @@ export function createBackendServices(deps: {
   voiceSttModelDir?: string
   voiceWorkerFactory?: () => VoiceWorkerLike
   voiceChannelFactory?: () => ChannelPairLike
+  voiceTtsModelDir?: string
+  voiceTtsCustomLexiconPath?: string | null
+  ttsWorkerFactory?: () => VoiceWorkerLike
   onVoiceStateChanged?: (event: VoiceStateChangedEvent) => void
   onVoiceVadEvent?: (event: VoiceVadEvent) => void
   onVoiceTranscript?: (event: VoiceTranscriptEvent) => void
   onVoiceTurnCompleted?: (event: VoiceTurnCompletedEvent) => void
+  onTtsStateChanged?: (event: TtsStateChangedEvent) => void
+  onTtsAudioChunk?: (event: TtsStreamAudioChunkEvent) => void
+  onTtsStreamCompleted?: (event: TtsStreamCompletedEvent) => void
+  getSarvamApiKey?: () => string | undefined
 }): BackendServices {
   const logger = deps.logger ?? createAppLogger({ isDev: deps.runtimeEnv.isDev })
   const mossProvider = createMossProvider({
@@ -106,6 +128,18 @@ export function createBackendServices(deps: {
   const conversations = createConversationService(providerManager)
   const tasks = createTaskService()
   const config = createConfigService()
+  let ttsManagerRef: TtsSessionManager | null = null
+  let voiceManagerRef: VoiceSessionManager | null = null
+  const speechProviders = createSpeechProviderRegistry({
+    isLocalWhisperReady: () => voiceManagerRef?.getStatus().sttState === 'ready',
+    isLocalKokoroReady: () => ttsManagerRef?.getStatus().available ?? false,
+    getSarvamApiKey: deps.getSarvamApiKey
+  })
+  const transcriptCorrection = createTranscriptCorrectionService({
+    logger,
+    ollamaFetch: deps.ollamaFetch
+  })
+
   const voice = createVoiceSessionManager({
     logger,
     modelPath: deps.voiceModelPath ?? null,
@@ -116,8 +150,28 @@ export function createBackendServices(deps: {
     emitVadEvent: deps.onVoiceVadEvent ?? (() => {}),
     emitTranscript: deps.onVoiceTranscript,
     emitTurnCompleted: deps.onVoiceTurnCompleted,
-    onTranscriptSubmit: (prompt) => conversations.sendPrompt(prompt)
+    onBargeInDetected: () => {
+      ttsManagerRef?.stopSession({ reason: 'barge_in' })
+    },
+    onTranscriptSubmit: (prompt, options) => conversations.sendPrompt(prompt, options),
+    speechProviderRegistry: speechProviders,
+    transcriptCorrectionService: transcriptCorrection
   })
+  voiceManagerRef = voice
+  const tts = createTtsSessionManager({
+    logger,
+    ttsModelDir: deps.voiceTtsModelDir,
+    customLexiconPath: deps.voiceTtsCustomLexiconPath,
+    spawnWorker: deps.ttsWorkerFactory ?? createUnavailableWorker,
+    emitStateChanged: (event) => {
+      voice.setTtsPlaybackActive(event.state === 'speaking' || event.state === 'synthesizing')
+      deps.onTtsStateChanged?.(event)
+    },
+    emitAudioChunk: deps.onTtsAudioChunk,
+    emitStreamCompleted: deps.onTtsStreamCompleted,
+    speechProviderRegistry: speechProviders
+  })
+  ttsManagerRef = tts
 
   return {
     logger,
@@ -128,6 +182,9 @@ export function createBackendServices(deps: {
     conversations,
     tasks,
     config,
-    voice
+    voice,
+    tts,
+    speechProviders,
+    transcriptCorrection
   }
 }

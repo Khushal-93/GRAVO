@@ -10,13 +10,20 @@ import type { BackendServices } from './index'
 import type { PortLike } from './services/voiceSessionManager'
 import {
   validateCreateTaskRequest,
+  validateReportTtsPlaybackStateRequest,
   validateReportVoiceDeviceStatusRequest,
   validateSaveDraftRequest,
   validateSelectVoiceDeviceRequest,
   validateSendPromptRequest,
+  validateStartTtsSessionRequest,
   validateStartVoiceSessionRequest,
+  validateStopTtsSessionRequest,
   validateStopVoiceSessionRequest,
-  validateUpdateConfigRequest
+  validateSynthesizeTtsChunkRequest,
+  validateUpdateConfigRequest,
+  validateUpdateSpeechProviderSettingsRequest,
+  validateUpdateTranscriptCorrectionSettingsRequest,
+  validateUpdateTtsSettingsRequest
 } from './validators'
 
 function okResult<T>(data: T): IpcResult<T> {
@@ -47,7 +54,19 @@ export type IpcHandlerFn = (
 export function createIpcHandlers(
   services: BackendServices
 ): Record<GravoIpcChannel, IpcHandlerFn> {
-  const { logger, appInfo, systemStatus, providers, conversations, tasks, config, voice } = services
+  const {
+    logger,
+    appInfo,
+    systemStatus,
+    providers,
+    conversations,
+    tasks,
+    config,
+    voice,
+    tts,
+    speechProviders,
+    transcriptCorrection
+  } = services
 
   const wrap = (channel: GravoIpcChannel, fn: IpcHandlerFn): IpcHandlerFn => {
     return async (payload?: unknown, context?: IpcInvocationContext) => {
@@ -113,6 +132,8 @@ export function createIpcHandlers(
           logger.warn('ipc', 'Invalid sendPrompt payload', { reason: validation.message })
           return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
         }
+        // Cancel any pending background voice turn before servicing an explicit user prompt.
+        voice.cancelPendingTurn()
         const outcome = await conversations.sendPrompt(validation.value.prompt)
         if (!outcome.ok) {
           return errResult(outcome.error)
@@ -205,6 +226,139 @@ export function createIpcHandlers(
           return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
         }
         return okResult(voice.reportDeviceStatus(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.TTS_GET_STATUS]: wrap(GRAVO_IPC_CHANNELS.TTS_GET_STATUS, () =>
+      okResult(tts.getStatus())
+    ),
+
+    [GRAVO_IPC_CHANNELS.TTS_UPDATE_SETTINGS]: wrap(
+      GRAVO_IPC_CHANNELS.TTS_UPDATE_SETTINGS,
+      (payload) => {
+        const validation = validateUpdateTtsSettingsRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid TTS settings payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(tts.updateSettings(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.TTS_START_SESSION]: wrap(
+      GRAVO_IPC_CHANNELS.TTS_START_SESSION,
+      async (payload) => {
+        const validation = validateStartTtsSessionRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid TTS start payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await tts.startSession(validation.value)
+        if (!outcome.ok) {
+          return errResult(outcome.error)
+        }
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.TTS_SYNTHESIZE_CHUNK]: wrap(
+      GRAVO_IPC_CHANNELS.TTS_SYNTHESIZE_CHUNK,
+      async (payload) => {
+        const validation = validateSynthesizeTtsChunkRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid TTS synthesize chunk payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await tts.synthesizeChunk(validation.value)
+        if (!outcome.ok) {
+          return errResult(outcome.error)
+        }
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.TTS_STOP_SESSION]: wrap(GRAVO_IPC_CHANNELS.TTS_STOP_SESSION, (payload) => {
+      const validation = validateStopTtsSessionRequest(payload)
+      if (!validation.ok) {
+        logger.warn('ipc', 'Invalid TTS stop payload', { reason: validation.message })
+        return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+      }
+      const res = tts.stopSession(validation.value)
+      return okResult({ stopped: res.stopped })
+    }),
+
+    [GRAVO_IPC_CHANNELS.TTS_REPORT_PLAYBACK_STATE]: wrap(
+      GRAVO_IPC_CHANNELS.TTS_REPORT_PLAYBACK_STATE,
+      (payload) => {
+        const validation = validateReportTtsPlaybackStateRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid TTS playback state payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(
+          tts.reportPlaybackState(
+            validation.value.sessionId,
+            validation.value.state,
+            validation.value.errorMessage
+          )
+        )
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_GET_STATUS]: wrap(
+      GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_GET_STATUS,
+      () => okResult(speechProviders.getSnapshot())
+    ),
+
+    [GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_UPDATE_SETTINGS]: wrap(
+      GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_UPDATE_SETTINGS,
+      (payload) => {
+        const validation = validateUpdateSpeechProviderSettingsRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid speech provider settings payload', {
+            reason: validation.message
+          })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        speechProviders.updateSettings(validation.value)
+        const snapshot = speechProviders.getSnapshot()
+        logger.info('voice', 'Updated speech provider settings', {
+          sttProvider: snapshot.settings.sttProvider,
+          ttsProvider: snapshot.settings.ttsProvider,
+          cloudSpeechEnabled: snapshot.settings.cloudSpeechEnabled,
+          cloudSttAudioUploadConsented: snapshot.settings.cloudSttAudioUploadConsented,
+          cloudTtsSynthesisConsented: snapshot.settings.cloudTtsSynthesisConsented,
+          hasSarvamCredentials: snapshot.hasSarvamCredentials
+        })
+        return okResult(snapshot)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_GET_STATUS]: wrap(
+      GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_GET_STATUS,
+      async () => okResult(await transcriptCorrection.getStatus())
+    ),
+
+    [GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS]: wrap(
+      GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS,
+      async (payload) => {
+        const validation = validateUpdateTranscriptCorrectionSettingsRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid transcript correction settings payload', {
+            reason: validation.message
+          })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const status = await transcriptCorrection.updateSettings(validation.value)
+        logger.info('voice', 'Updated transcript correction settings', {
+          enabled: status.settings.enabled,
+          useLocalLlm: status.settings.useLocalLlm,
+          model: status.settings.model,
+          timeoutMs: status.settings.timeoutMs,
+          ollamaReachable: status.ollamaReachable,
+          modelAvailable: status.modelAvailable
+        })
+        return okResult(status)
       }
     )
   }

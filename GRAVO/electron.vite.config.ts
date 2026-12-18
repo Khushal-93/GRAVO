@@ -9,7 +9,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
-          voiceWorker: resolve('src/main/voice/voiceWorker.ts')
+          voiceWorker: resolve('src/main/voice/voiceWorker.ts'),
+          ttsWorker: resolve('src/main/voice/ttsWorker.ts')
         },
         external: ['sherpa-onnx-node']
       }

@@ -1,0 +1,49 @@
+gravo || ɡ ɹˈ ɑː v o ʊ
+gravo's || ɡ ɹˈ ɑː v o ʊ z
+electron || ᵻ lˈ ɛ k t ɹ ɑː n
+electron's || ᵻ lˈ ɛ k t ɹ ɑː n z
+utilityprocess || j uː tˈ ɪ l ᵻ ɾ i p ɹˈ ɑː s ɛ s
+typescript || tˈ a ɪ p s k ɹˌ ɪ p t
+typescript's || tˈ a ɪ p s k ɹˌ ɪ p t s
+javascript || d ʒˈ ɑː v ɐ s k ɹˌ ɪ p t
+react || ɹ ɪˈ æ k t
+react's || ɹ ɪˈ æ k t s
+ollama || o ʊ lˈ ɑː m ə
+ollama's || o ʊ lˈ ɑː m ə z
+whisper || wˈ ɪ s p ɚ
+whisper's || wˈ ɪ s p ɚ z
+kokoro || kˈ o ʊ k ɔː ɹ o ʊ
+kokoro's || kˈ o ʊ k ɔː ɹ o ʊ z
+silero || s ɪ lˈ ɛ ɹ o ʊ
+silero's || s ɪ lˈ ɛ ɹ o ʊ z
+sherpa || ʃˈ ɜː ɹ p ə
+onnx || ˈ ɑː n ɛ k s
+nvidia || ɪ n vˈ ɪ d i ə
+nvidia's || ɪ n vˈ ɪ d i ə z
+api || ˌ e ɪ pˌ iːˈ a ɪ
+apis || ˌ e ɪ pˌ iːˈ a ɪ z
+ipc || ˌ a ɪ pˌ iː sˈ iː
+gpu || d ʒˌ iː pˌ iː jˈ uː
+gpus || d ʒˌ iː pˌ iː jˈ uː z
+cpu || sˌ iː pˌ iː jˈ uː
+cpus || sˌ iː pˌ iː jˈ uː z
+tts || tˌ iː tˌ iː ˈ ɛ s
+vad || vˌ iː ˌ e ɪ dˈ iː
+stt || ˌ ɛ s tˌ iː tˈ iː
+pcm || pˌ iː sˌ iː ˈ ɛ m
+rms || ˌ ɑː ɹ ˌ ɛ m ˈ ɛ s
+json || d ʒˈ e ɪ s ɑː n
+wasm || wˈ æ z ə m
+cmake || sˈ iː m e ɪ k
+https || ˌ e ɪ t ʃ tˌ iː tˌ iː pˌ iː ˈ ɛ s
+kilohertz || kˈ ɪ l o ʊ h ɜː ɹ t s
+megahertz || mˈ ɛ ɡ ə h ɜː ɹ t s
+gigahertz || ɡˈ ɪ ɡ ə h ɜː ɹ t s
+millisecond || mˈ ɪ l ᵻ sˌ ɛ k ə n d
+milliseconds || mˈ ɪ l ᵻ sˌ ɛ k ə n d z
+megabyte || mˈ ɛ ɡ ə bˌ a ɪ t
+megabytes || mˈ ɛ ɡ ə bˌ a ɪ t s
+gigabyte || ɡˈ ɪ ɡ ə bˌ a ɪ t
+gigabytes || ɡˈ ɪ ɡ ə bˌ a ɪ t s
+decibel || dˈ ɛ s ɪ bˌ ɛ l
+decibels || dˈ ɛ s ɪ bˌ ɛ l z

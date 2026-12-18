@@ -2,9 +2,18 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 const TARGET_SAMPLE_RATE = 16000
 const FRAME_SAMPLES = 512
-const FILTER_CUTOFF_HZ = 6800
-const FILTER_HALF_OUT_CYCLES = 16
+const FILTER_CUTOFF_HZ = 7480
+const FILTER_HALF_OUT_CYCLES = 36
+const KAISER_BETA = 6.8
+const LEGACY_BLACKMAN_CUTOFF_HZ = 6800
+const LEGACY_BLACKMAN_HALF_OUT_CYCLES = 16
 const MAX_RATIONAL_PHASES = 1024
+const CLIP_THRESHOLD = 0.999
+
+function getClockMs() {
+  const perf = typeof globalThis !== 'undefined' ? globalThis.performance : undefined
+  return perf && typeof perf.now === 'function' ? perf.now() : Date.now()
+}
 
 function gcd(a, b) {
   let x = Math.abs(Math.round(a))
@@ -17,17 +26,38 @@ function gcd(a, b) {
   return x || 1
 }
 
-function buildPhaseCoeffs(frac, halfWidth, taps, normFc, windowRadius) {
+function besselI0(x) {
+  let sum = 1
+  let term = 1
+  const halfX = 0.5 * x
+  for (let k = 1; k <= 24; k += 1) {
+    term *= (halfX / k) * (halfX / k)
+    sum += term
+    if (term < sum * 1e-15) {
+      break
+    }
+  }
+  return sum
+}
+
+function buildPhaseCoeffs(frac, halfWidth, taps, normFc, windowRadius, windowType, beta) {
   const coeffs = new Float64Array(taps)
+  const invI0Beta = windowType === 'kaiser' ? 1 / besselI0(beta) : 1
   let sum = 0
   for (let k = 0; k < taps; k += 1) {
     const d = k - halfWidth - frac
     const x = 2 * Math.PI * normFc * d
     const sinc = Math.abs(d) < 1e-12 ? 2 * normFc : Math.sin(x) / (Math.PI * d)
-    const winArg = Math.max(0, Math.min(1, (d + windowRadius) / (2 * windowRadius)))
-    const blackman =
-      0.42 - 0.5 * Math.cos(2 * Math.PI * winArg) + 0.08 * Math.cos(4 * Math.PI * winArg)
-    const value = sinc * blackman
+    let win
+    if (windowType === 'kaiser') {
+      const r = d / windowRadius
+      const arg = 1 - r * r
+      win = arg > 0 ? besselI0(beta * Math.sqrt(arg)) * invI0Beta : 0
+    } else {
+      const winArg = Math.max(0, Math.min(1, (d + windowRadius) / (2 * windowRadius)))
+      win = 0.42 - 0.5 * Math.cos(2 * Math.PI * winArg) + 0.08 * Math.cos(4 * Math.PI * winArg)
+    }
+    const value = sinc * win
     coeffs[k] = value
     sum += value
   }
@@ -39,14 +69,13 @@ function buildPhaseCoeffs(frac, halfWidth, taps, normFc, windowRadius) {
   return coeffs
 }
 
-/**
- * Polyphase Blackman-windowed sinc resampler from arbitrary source rates
- * (48 kHz, 44.1 kHz, 16 kHz, etc.) to 16 kHz mono Float32 PCM with continuous
- * filter history across arbitrary input block sizes.
- */
-function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_SAMPLE_RATE) {
+function createPolyphaseSincResampler(sourceSampleRate, targetSampleRate, options) {
   const srcRate = Math.max(1, Math.round(sourceSampleRate))
   const dstRate = Math.max(1, Math.round(targetSampleRate))
+  const windowType = options.windowType
+  const beta = options.beta
+  const halfOutCycles = options.halfOutCycles
+  const maxCutoffHz = options.cutoffHz
 
   if (srcRate === dstRate) {
     return {
@@ -55,9 +84,15 @@ function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_
       taps: 1,
       halfWidth: 0,
       phaseCount: 1,
+      cutoffHz: dstRate * 0.5,
+      windowType: 'passthrough',
+      beta: 0,
+      groupDelayMs: 0,
       processBlock(input, onSample) {
+        if (!input || input.length === 0) return
         for (let i = 0; i < input.length; i += 1) {
-          onSample(input[i])
+          const s = input[i]
+          onSample(Number.isFinite(s) ? Math.max(-1, Math.min(1, s)) : 0)
         }
       },
       flush() {
@@ -70,27 +105,25 @@ function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_
   }
 
   const ratio = srcRate / dstRate
-  const halfWidth = Math.ceil(FILTER_HALF_OUT_CYCLES * Math.max(1, ratio))
+  const halfWidth = Math.ceil(halfOutCycles * Math.max(1, ratio))
   const taps = 2 * halfWidth + 1
   const windowRadius = halfWidth + 1
-  // For downsampling, keep cutoff comfortably below target Nyquist (8 kHz) so
-  // Blackman transition band suppresses aliasing above 8 kHz by >55 dB.
   const cutoffHz =
     ratio >= 1
-      ? Math.min(FILTER_CUTOFF_HZ, 0.425 * dstRate)
-      : Math.min(FILTER_CUTOFF_HZ, 0.425 * srcRate)
+      ? Math.min(maxCutoffHz, (maxCutoffHz / TARGET_SAMPLE_RATE) * dstRate)
+      : Math.min(maxCutoffHz, 0.45 * srcRate)
   const normFc = cutoffHz / srcRate
 
   const divisor = gcd(srcRate, dstRate)
   const exactUp = dstRate / divisor
   const exactDown = srcRate / divisor
   const useExactRational = exactUp <= MAX_RATIONAL_PHASES
-  const phaseCount = useExactRational ? exactUp : 256
+  const phaseCount = useExactRational ? exactUp : 512
 
   const phaseBank = new Float64Array(phaseCount * taps)
   for (let p = 0; p < phaseCount; p += 1) {
     const frac = p / phaseCount
-    const coeffs = buildPhaseCoeffs(frac, halfWidth, taps, normFc, windowRadius)
+    const coeffs = buildPhaseCoeffs(frac, halfWidth, taps, normFc, windowRadius, windowType, beta)
     phaseBank.set(coeffs, p * taps)
   }
 
@@ -126,7 +159,7 @@ function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_
       for (let k = 0; k < taps; k += 1) {
         acc += workBuf[workStart + k] * phaseBank[bankOffset + k]
       }
-      onSample(acc)
+      onSample(Number.isFinite(acc) ? Math.max(-1, Math.min(1, acc)) : 0)
 
       if (useExactRational) {
         const nextTotal = phaseNum + exactDown
@@ -155,12 +188,19 @@ function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_
     taps,
     halfWidth,
     phaseCount,
+    cutoffHz: Number(cutoffHz.toFixed(2)),
+    windowType,
+    beta: windowType === 'kaiser' ? beta : 0,
+    groupDelayMs: Number(((halfWidth / srcRate) * 1000).toFixed(3)),
     processBlock(input, onSample) {
       if (!input || input.length === 0) {
         return
       }
       ensureCapacity(input.length)
-      workBuf.set(input, validLen)
+      for (let i = 0; i < input.length; i += 1) {
+        const s = input[i]
+        workBuf[validLen + i] = Number.isFinite(s) ? s : 0
+      }
       validLen += input.length
       stepSamples(onSample)
     },
@@ -182,6 +222,33 @@ function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_
       floatPos = 0
     }
   }
+}
+
+/**
+ * Polyphase Kaiser-windowed sinc resampler from arbitrary source rates
+ * (48 kHz, 44.1 kHz, 96 kHz, 32 kHz, 16 kHz, etc.) to 16 kHz mono Float32 PCM
+ * preserving 0-7 kHz passband while achieving >70 dB aliasing attenuation >=8 kHz.
+ */
+function createBandlimitedResampler(sourceSampleRate, targetSampleRate = TARGET_SAMPLE_RATE) {
+  return createPolyphaseSincResampler(sourceSampleRate, targetSampleRate, {
+    windowType: 'kaiser',
+    beta: KAISER_BETA,
+    halfOutCycles: FILTER_HALF_OUT_CYCLES,
+    cutoffHz: FILTER_CUTOFF_HZ
+  })
+}
+
+/**
+ * Baseline Blackman-windowed resampler preserved strictly for Phase 4I.1
+ * before/after benchmark comparisons.
+ */
+function createLegacyBlackmanResampler(sourceSampleRate, targetSampleRate = TARGET_SAMPLE_RATE) {
+  return createPolyphaseSincResampler(sourceSampleRate, targetSampleRate, {
+    windowType: 'blackman',
+    beta: 0,
+    halfOutCycles: LEGACY_BLACKMAN_HALF_OUT_CYCLES,
+    cutoffHz: LEGACY_BLACKMAN_CUTOFF_HZ
+  })
 }
 
 const WorkletBase =
@@ -208,43 +275,104 @@ class PcmCaptureProcessor extends WorkletBase {
     this.pendingOffset = 0
     this.monoScratch = new Float32Array(1024)
     this.frameSeq = 0
+    this.inputWindowSumSq = 0
+    this.inputWindowSamples = 0
+    this.inputWindowClipped = 0
+    this.nonFiniteInputCount = 0
+    this.windowProcessMs = 0
     this.resampler = createBandlimitedResampler(processorSampleRate, TARGET_SAMPLE_RATE)
+    this.filterConfig = Object.freeze({
+      windowType: this.resampler.windowType,
+      beta: this.resampler.beta,
+      cutoffHz: this.resampler.cutoffHz,
+      taps: this.resampler.taps,
+      phaseCount: this.resampler.phaseCount,
+      groupDelayMs: this.resampler.groupDelayMs
+    })
     this.emitSample = this.pushOutputSample.bind(this)
 
     this.port.onmessage = (event) => {
-      if (event.data && event.data.type === 'stop') {
+      const msg = event && event.data
+      if (!msg) return
+      if (msg.type === 'flush') {
+        if (!this.active) return
+        const flushStart = getClockMs()
+        this.resampler.flush(this.emitSample)
+        this.windowProcessMs += Math.max(0, getClockMs() - flushStart)
+        if (this.pendingOffset > 0) {
+          this.pendingBuffer.fill(0, this.pendingOffset, FRAME_SAMPLES)
+          this.emitPendingFrame()
+        }
+        return
+      }
+      if (msg.type === 'stop') {
         this.active = false
         this.pendingOffset = 0
+        this.inputWindowSumSq = 0
+        this.inputWindowSamples = 0
+        this.inputWindowClipped = 0
+        this.nonFiniteInputCount = 0
+        this.windowProcessMs = 0
         this.resampler.reset()
       }
     }
   }
 
+  emitPendingFrame() {
+    const out = new Float32Array(FRAME_SAMPLES)
+    out.set(this.pendingBuffer)
+    let sumSq = 0
+    let outputClipped = 0
+    for (let j = 0; j < FRAME_SAMPLES; j += 1) {
+      const sample = out[j]
+      if (Math.abs(sample) >= CLIP_THRESHOLD) {
+        outputClipped += 1
+      }
+      sumSq += sample * sample
+    }
+    const rawRms = Math.sqrt(sumSq / FRAME_SAMPLES)
+    const rmsLevel = rawRms < 0.002 ? 0 : Math.min(1, rawRms * 4.5)
+    const inputRms =
+      this.inputWindowSamples > 0 ? Math.sqrt(this.inputWindowSumSq / this.inputWindowSamples) : 0
+
+    this.frameSeq += 1
+    this.port.postMessage(
+      {
+        type: 'frame',
+        samples: out,
+        rmsLevel,
+        seq: this.frameSeq,
+        sourceSampleRate: this.sourceSampleRate,
+        inputRms: Number(inputRms.toFixed(5)),
+        outputRms: Number(rawRms.toFixed(5)),
+        inputSampleCount: this.inputWindowSamples,
+        outputSampleCount: FRAME_SAMPLES,
+        inputClippedCount: this.inputWindowClipped,
+        outputClippedCount: outputClipped,
+        nonFiniteInputCount: this.nonFiniteInputCount,
+        resamplingLatencyMs: Number(
+          (this.windowProcessMs + this.resampler.groupDelayMs).toFixed(3)
+        ),
+        filterConfig: this.filterConfig
+      },
+      [out.buffer]
+    )
+
+    this.pendingOffset = 0
+    this.inputWindowSumSq = 0
+    this.inputWindowSamples = 0
+    this.inputWindowClipped = 0
+    this.nonFiniteInputCount = 0
+    this.windowProcessMs = 0
+  }
+
   pushOutputSample(sample) {
-    this.pendingBuffer[this.pendingOffset] = sample
+    const bounded = Number.isFinite(sample) ? Math.max(-1, Math.min(1, sample)) : 0
+    this.pendingBuffer[this.pendingOffset] = bounded
     this.pendingOffset += 1
 
     if (this.pendingOffset === FRAME_SAMPLES) {
-      const out = new Float32Array(FRAME_SAMPLES)
-      out.set(this.pendingBuffer)
-      let sumSq = 0
-      for (let j = 0; j < FRAME_SAMPLES; j += 1) {
-        sumSq += out[j] * out[j]
-      }
-      const rawRms = Math.sqrt(sumSq / FRAME_SAMPLES)
-      const rmsLevel = rawRms < 0.002 ? 0 : Math.min(1, rawRms * 4.5)
-      this.frameSeq += 1
-      this.port.postMessage(
-        {
-          type: 'frame',
-          samples: out,
-          rmsLevel,
-          seq: this.frameSeq,
-          sourceSampleRate: this.sourceSampleRate
-        },
-        [out.buffer]
-      )
-      this.pendingOffset = 0
+      this.emitPendingFrame()
     }
   }
 
@@ -264,6 +392,18 @@ class PcmCaptureProcessor extends WorkletBase {
     let monoInput
     if (channelCount === 1) {
       monoInput = inputChannels[0]
+      for (let i = 0; i < frameCount; i += 1) {
+        const raw = monoInput[i]
+        if (!Number.isFinite(raw)) {
+          this.nonFiniteInputCount += 1
+        } else {
+          const abs = Math.abs(raw)
+          if (abs >= CLIP_THRESHOLD) {
+            this.inputWindowClipped += 1
+          }
+          this.inputWindowSumSq += raw * raw
+        }
+      }
     } else {
       if (this.monoScratch.length < frameCount) {
         this.monoScratch = new Float32Array(frameCount)
@@ -271,14 +411,29 @@ class PcmCaptureProcessor extends WorkletBase {
       monoInput = this.monoScratch.subarray(0, frameCount)
       for (let i = 0; i < frameCount; i += 1) {
         let sum = 0
+        let validChannels = 0
         for (let ch = 0; ch < channelCount; ch += 1) {
-          sum += inputChannels[ch][i]
+          const chSample = inputChannels[ch][i]
+          if (Number.isFinite(chSample)) {
+            sum += chSample
+            validChannels += 1
+          } else {
+            this.nonFiniteInputCount += 1
+          }
         }
-        monoInput[i] = sum / channelCount
+        const mono = validChannels > 0 ? sum / validChannels : 0
+        monoInput[i] = mono
+        if (Math.abs(mono) >= CLIP_THRESHOLD) {
+          this.inputWindowClipped += 1
+        }
+        this.inputWindowSumSq += mono * mono
       }
     }
+    this.inputWindowSamples += frameCount
 
+    const startMs = getClockMs()
     this.resampler.processBlock(monoInput, this.emitSample)
+    this.windowProcessMs += Math.max(0, getClockMs() - startMs)
     return true
   }
 }
@@ -292,6 +447,7 @@ if (typeof module !== 'undefined' && module.exports) {
     TARGET_SAMPLE_RATE,
     FRAME_SAMPLES,
     createBandlimitedResampler,
+    createLegacyBlackmanResampler,
     PcmCaptureProcessor
   }
 }

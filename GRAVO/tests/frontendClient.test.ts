@@ -16,7 +16,18 @@ import {
   type SystemStatus,
   type TaskRuntimeStatus
 } from '../src/shared/ipc'
-import type { StartVoiceSessionResponse, VoiceRuntimeStatus } from '../src/shared/voice'
+import type { SpeechProvidersSnapshot } from '../src/shared/speechProviders'
+import type {
+  TranscriptCorrectionRuntimeStatus,
+  TranscriptCorrectionSettings
+} from '../src/shared/transcriptCorrection'
+import type {
+  StartTtsSessionResponse,
+  StartVoiceSessionResponse,
+  SynthesizeTtsChunkResponse,
+  TtsRuntimeStatus,
+  VoiceRuntimeStatus
+} from '../src/shared/voice'
 
 function createSimulatedBridge(): GravoBridgeApi {
   const services = createBackendServices({
@@ -121,6 +132,53 @@ function createSimulatedBridge(): GravoBridgeApi {
       onVadEvent: () => () => {},
       onTranscript: () => () => {},
       onTurnCompleted: () => () => {}
+    },
+    tts: {
+      getStatus: () =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_GET_STATUS]() as Promise<IpcResult<TtsRuntimeStatus>>,
+      updateSettings: (patch) =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_UPDATE_SETTINGS](patch) as Promise<
+          IpcResult<TtsRuntimeStatus>
+        >,
+      startSession: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_START_SESSION](req) as Promise<
+          IpcResult<StartTtsSessionResponse>
+        >,
+      synthesizeChunk: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_SYNTHESIZE_CHUNK](req) as Promise<
+          IpcResult<SynthesizeTtsChunkResponse>
+        >,
+      stopSession: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_STOP_SESSION](req) as Promise<
+          IpcResult<{ stopped: boolean }>
+        >,
+      reportPlaybackState: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.TTS_REPORT_PLAYBACK_STATE](req) as Promise<
+          IpcResult<TtsRuntimeStatus>
+        >,
+      onStateChanged: () => () => {},
+      onAudioChunk: () => () => {},
+      onStreamCompleted: () => () => {}
+    },
+    speechProviders: {
+      getSnapshot: () =>
+        handlers[GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_GET_STATUS]() as Promise<
+          IpcResult<SpeechProvidersSnapshot>
+        >,
+      updateSettings: (patch) =>
+        handlers[GRAVO_IPC_CHANNELS.SPEECH_PROVIDERS_UPDATE_SETTINGS](patch) as Promise<
+          IpcResult<SpeechProvidersSnapshot>
+        >
+    },
+    transcriptCorrection: {
+      getStatus: () =>
+        handlers[GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_GET_STATUS]() as Promise<
+          IpcResult<TranscriptCorrectionRuntimeStatus>
+        >,
+      updateSettings: (patch: Partial<TranscriptCorrectionSettings>) =>
+        handlers[GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS](patch) as Promise<
+          IpcResult<TranscriptCorrectionRuntimeStatus>
+        >
     }
   }
 }

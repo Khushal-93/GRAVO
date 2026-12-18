@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react'
 import { ArrowUp, Loader2, Mic, RotateCcw, Square } from 'lucide-react'
-import type { VoiceProcessingStage, VoiceSessionState } from '../../../shared/voice'
+import type {
+  TtsSessionState,
+  VoiceProcessingStage,
+  VoiceSessionState
+} from '../../../shared/voice'
 
 export interface CommandSubmitOutcome {
   ok: boolean
@@ -12,9 +16,11 @@ interface CommandBarProps {
   voiceState: VoiceSessionState
   voiceProcessingStage: VoiceProcessingStage
   voiceNotice: string | null
+  ttsState: TtsSessionState
   onSubmitCommand: (commandText: string) => Promise<CommandSubmitOutcome>
   onToggleVoice: () => Promise<void>
   onStopVoice: () => Promise<void>
+  onStopTts: () => Promise<void>
 }
 
 export function CommandBar({
@@ -22,9 +28,11 @@ export function CommandBar({
   voiceState,
   voiceProcessingStage,
   voiceNotice,
+  ttsState,
   onSubmitCommand,
   onToggleVoice,
-  onStopVoice
+  onStopVoice,
+  onStopTts
 }: CommandBarProps): JSX.Element {
   const [inputValue, setInputValue] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
@@ -63,6 +71,9 @@ export function CommandBar({
   const isListening = voiceState === 'listening'
   const isProcessing = voiceState === 'processing'
   const isVoiceBusy = isListening || isProcessing
+  const isTtsSpeaking = ttsState === 'speaking'
+  const isTtsSynthesizing = ttsState === 'synthesizing'
+  const isTtsActive = isTtsSpeaking || isTtsSynthesizing
   const hasText = inputValue.trim().length > 0
   const displayedNote = voiceNotice ?? notice
 
@@ -95,14 +106,24 @@ export function CommandBar({
         />
 
         <div className="ap-command-actions">
-          {isVoiceBusy && (
+          {(isVoiceBusy || isTtsActive) && (
             <span className="ap-voice-pill" role="status" aria-live="polite">
               <span className="ap-voice-pill__dot" aria-hidden="true" />
-              <span>{isProcessing ? processingLabel : 'Mic active'}</span>
+              <span>
+                {isProcessing
+                  ? processingLabel
+                  : isTtsActive && isListening
+                    ? 'Speaking · Mic active'
+                    : isListening
+                      ? 'Mic active'
+                      : isTtsSpeaking
+                        ? 'Speaking'
+                        : 'Preparing voice...'}
+              </span>
             </span>
           )}
 
-          {!hasText && !isSubmitting && !isVoiceBusy && (
+          {!hasText && !isSubmitting && !isVoiceBusy && !isTtsActive && (
             <kbd className="ap-shortcut-hint" aria-hidden="true">
               Ctrl K
             </kbd>
@@ -123,13 +144,36 @@ export function CommandBar({
             </button>
           )}
 
-          {isListening ? (
+          {isTtsActive && isListening ? (
+            <button
+              type="button"
+              className="ap-mic-btn ap-mic-btn--stop"
+              onClick={() => {
+                void onStopTts()
+                void onStopVoice()
+              }}
+              aria-label="Stop speaking and microphone"
+              title="Stop speaking and microphone"
+            >
+              <Square size={13} strokeWidth={1.9} />
+            </button>
+          ) : isListening ? (
             <button
               type="button"
               className="ap-mic-btn ap-mic-btn--stop"
               onClick={() => void onStopVoice()}
               aria-label="Stop microphone"
               title="Stop microphone"
+            >
+              <Square size={13} strokeWidth={1.9} />
+            </button>
+          ) : isTtsActive ? (
+            <button
+              type="button"
+              className="ap-mic-btn ap-mic-btn--stop"
+              onClick={() => void onStopTts()}
+              aria-label="Stop speaking"
+              title="Stop speaking"
             >
               <Square size={13} strokeWidth={1.9} />
             </button>

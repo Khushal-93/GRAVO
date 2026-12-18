@@ -9,13 +9,22 @@ import {
   VOICE_SAMPLE_RATE,
   type SttRuntimeState,
   type TranscriptionStatus,
-  type VoiceEventType
+  type VoiceEventType,
+  type VoiceSessionMode
 } from '../../shared/voice'
 
 type WorkerInboundMessage =
   | { type: 'init'; modelPath: string; sttModelDir?: string }
-  | { type: 'start-session'; sessionId: string }
+  | {
+      type: 'start-session'
+      sessionId: string
+      mode?: VoiceSessionMode
+      ttsActive?: boolean
+      skipLocalStt?: boolean
+    }
+  | { type: 'set-barge-in-tts-state'; ttsActive: boolean }
   | { type: 'audio-frame'; sessionId: string; samples: Float32Array }
+  | { type: 'transcribe-segment'; sessionId: string }
   | { type: 'stop-session'; sessionId: string }
   | { type: 'shutdown' }
 
@@ -33,6 +42,7 @@ type WorkerOutboundMessage =
       eventType: VoiceEventType
       rmsLevel?: number
       sampleCount?: number
+      bargeIn?: boolean
       message?: string
     }
   | {
@@ -67,6 +77,8 @@ if (!port) {
 let vadService: VoiceActivityService | null = null
 let sttProvider: SpeechRecognitionProvider | null = null
 let activeSessionId: string | null = null
+let skipLocalSttForSession = false
+let pendingFallbackSegment: { sessionId: string; samples: Float32Array } | null = null
 let transcribeAbort: AbortController | null = null
 let workerFrameCount = 0
 
@@ -197,8 +209,31 @@ port.on('message', (event) => {
     }
     abortInFlightTranscription()
     activeSessionId = msg.sessionId
+    skipLocalSttForSession = Boolean(msg.skipLocalStt)
+    pendingFallbackSegment = null
     workerFrameCount = 0
-    vadService.startSession()
+    vadService.startSession({
+      mode: msg.mode ?? 'standard',
+      suppressSilenceTimeout: Boolean(msg.ttsActive)
+    })
+    return
+  }
+
+  if (msg.type === 'transcribe-segment') {
+    if (
+      activeSessionId === msg.sessionId &&
+      pendingFallbackSegment &&
+      pendingFallbackSegment.sessionId === msg.sessionId
+    ) {
+      const segment = pendingFallbackSegment.samples
+      pendingFallbackSegment = null
+      void runTranscription(msg.sessionId, segment)
+    }
+    return
+  }
+
+  if (msg.type === 'set-barge-in-tts-state') {
+    vadService?.setSilenceTimeoutSuppressed(Boolean(msg.ttsActive))
     return
   }
 
@@ -215,7 +250,7 @@ port.on('message', (event) => {
         if (ev.type === 'speech-start') {
           post({
             type: 'diagnostic',
-            stage: 'vad_speech_start',
+            stage: ev.bargeIn ? 'vad_barge_in_detected' : 'vad_speech_start',
             ok: true,
             sessionId: activeSessionId,
             frameCount: workerFrameCount,
@@ -243,13 +278,18 @@ port.on('message', (event) => {
           eventType: ev.type,
           rmsLevel: ev.rmsLevel,
           sampleCount: ev.sampleCount,
+          ...(ev.bargeIn ? { bargeIn: true } : {}),
           message: ev.message
         })
 
         if (ev.type === 'speech-end') {
           const turnSessionId = activeSessionId
           if (ev.completedSegment && ev.completedSegment.length > 0) {
-            void runTranscription(turnSessionId, ev.completedSegment)
+            if (skipLocalSttForSession) {
+              pendingFallbackSegment = { sessionId: turnSessionId, samples: ev.completedSegment }
+            } else {
+              void runTranscription(turnSessionId, ev.completedSegment)
+            }
           } else {
             post({
               type: 'stt-result',
@@ -272,6 +312,8 @@ port.on('message', (event) => {
   if (msg.type === 'stop-session') {
     if (activeSessionId === msg.sessionId) {
       activeSessionId = null
+      skipLocalSttForSession = false
+      pendingFallbackSegment = null
       abortInFlightTranscription()
       vadService?.stopSession()
     }
@@ -280,6 +322,8 @@ port.on('message', (event) => {
 
   if (msg.type === 'shutdown') {
     activeSessionId = null
+    skipLocalSttForSession = false
+    pendingFallbackSegment = null
     abortInFlightTranscription()
     vadService?.dispose()
     vadService = null

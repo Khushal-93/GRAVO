@@ -54,3 +54,45 @@ test('createSessionAudioDiagnostics detects missing frames, duplicates, resampli
   diag.recordFrame(speech, { seq: 6, sourceSampleRate: 44100 })
   assert.equal(diag.getSummary(2100).resamplingConsistent, false)
 })
+
+test('createSessionAudioDiagnostics tracks device rate, input/output counts, latency, filterConfig, and dropped frames', () => {
+  const diag = createSessionAudioDiagnostics(1000)
+  const speech = new Float32Array(512).fill(0.25)
+
+  diag.recordFrame(speech, {
+    seq: 1,
+    sourceSampleRate: 44100,
+    deviceTrackSampleRate: 48000,
+    inputRms: 0.25,
+    outputRms: 0.249,
+    inputSampleCount: 1412,
+    outputSampleCount: 512,
+    inputClippedCount: 1,
+    outputClippedCount: 0,
+    nonFiniteInputCount: 2,
+    resamplingLatencyMs: 2.41,
+    filterConfig: {
+      windowType: 'kaiser',
+      beta: 6.8,
+      cutoffHz: 7480,
+      taps: 201,
+      phaseCount: 160,
+      groupDelayMs: 2.268
+    }
+  })
+  diag.recordDroppedFrame()
+
+  const summary = diag.getSummary(1500)
+  assert.equal(summary.deviceTrackSampleRate, 48000)
+  assert.equal(summary.sourceSampleRate, 44100)
+  assert.equal(summary.resamplingRatio, 2.75625)
+  assert.equal(summary.inputSampleCount, 1412)
+  assert.equal(summary.outputSampleCount, 512)
+  assert.equal(summary.inputRms, 0.25)
+  assert.equal(summary.droppedFrames, 1)
+  assert.equal(summary.nonFiniteInputSamples, 2)
+  assert.equal(summary.avgResamplingLatencyMs, 2.41)
+  assert.equal(summary.maxResamplingLatencyMs, 2.41)
+  assert.equal(summary.filterConfig?.windowType, 'kaiser')
+  assert.equal(summary.filterConfig?.taps, 201)
+})

@@ -21,6 +21,7 @@ import {
   evaluateMediaPermissionRequest
 } from './backend/security/mediaPermissions'
 import { resolveDefaultSttModelDir } from './voice/sttModelManager'
+import { resolveDefaultTtsModelDir } from './voice/ttsModelManager'
 import { GRAVO_VOICE_EVENT_CHANNELS } from '../shared/ipc'
 
 let mainWindowRef: BrowserWindow | null = null
@@ -32,6 +33,21 @@ function resolveSileroVadModelPath(): string | null {
     join(process.resourcesPath, 'app.asar.unpacked/resources/voice/vad/silero_vad.onnx'),
     join(process.resourcesPath, 'resources/voice/vad/silero_vad.onnx'),
     join(process.cwd(), 'resources/voice/vad/silero_vad.onnx')
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function resolveCustomTtsLexiconPath(): string | null {
+  const candidates = [
+    join(app.getAppPath(), 'resources/voice/tts/custom-lexicon-en.txt'),
+    join(process.resourcesPath, 'app.asar.unpacked/resources/voice/tts/custom-lexicon-en.txt'),
+    join(process.resourcesPath, 'resources/voice/tts/custom-lexicon-en.txt'),
+    join(process.cwd(), 'resources/voice/tts/custom-lexicon-en.txt')
   ]
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
@@ -142,6 +158,7 @@ function createWindow(): void {
       mainWindowRef = null
     }
     backendServicesRef?.voice.shutdown()
+    backendServicesRef?.tts.shutdown()
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -209,6 +226,12 @@ app.whenReady().then(() => {
         serviceName: 'gravo-voice-vad'
       }),
     voiceChannelFactory: () => new MessageChannelMain(),
+    voiceTtsModelDir: resolveDefaultTtsModelDir(app.getPath('appData')),
+    voiceTtsCustomLexiconPath: resolveCustomTtsLexiconPath(),
+    ttsWorkerFactory: () =>
+      utilityProcess.fork(join(__dirname, './ttsWorker.js'), [], {
+        serviceName: 'gravo-voice-tts'
+      }),
     onVoiceStateChanged: (event) => {
       if (mainWindowRef && !mainWindowRef.isDestroyed()) {
         mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.STATE_CHANGED, event)
@@ -228,6 +251,21 @@ app.whenReady().then(() => {
       if (mainWindowRef && !mainWindowRef.isDestroyed()) {
         mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TURN_COMPLETED, event)
       }
+    },
+    onTtsStateChanged: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TTS_STATE_CHANGED, event)
+      }
+    },
+    onTtsAudioChunk: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TTS_AUDIO_CHUNK, event)
+      }
+    },
+    onTtsStreamCompleted: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TTS_STREAM_COMPLETED, event)
+      }
     }
   })
 
@@ -241,6 +279,11 @@ app.whenReady().then(() => {
 
   createWindow()
 
+  // Warm up local Kokoro TTS UtilityProcess in the background without blocking startup.
+  setTimeout(() => {
+    void backendServices.tts.warmUp()
+  }, 500)
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -248,10 +291,12 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   backendServicesRef?.voice.shutdown()
+  backendServicesRef?.tts.shutdown()
 })
 
 app.on('window-all-closed', () => {
   backendServicesRef?.voice.shutdown()
+  backendServicesRef?.tts.shutdown()
   if (process.platform !== 'darwin') {
     app.quit()
   }

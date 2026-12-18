@@ -1,4 +1,9 @@
-import { VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE } from '../../shared/voice'
+import {
+  VOICE_FRAME_SAMPLES,
+  VOICE_SAMPLE_RATE,
+  type AudioFrameMeta,
+  type AudioResamplerFilterInfo
+} from '../../shared/voice'
 
 export interface SegmentAudioMetrics {
   sampleCount: number
@@ -13,15 +18,26 @@ export interface SessionAudioDiagnosticSummary {
   receivedFrames: number
   missingFrames: number
   duplicateFrames: number
+  droppedFrames: number
   totalSamples: number
+  inputSampleCount: number
+  outputSampleCount: number
   captureDurationMs: number
   rms: number
+  inputRms: number | null
   peakAmplitude: number
   clippingPct: number
+  inputClippingPct: number | null
+  nonFiniteInputSamples: number
   speechToSilenceRatio: number
   sourceSampleRate: number | null
+  deviceTrackSampleRate: number | null
   targetSampleRate: number
+  resamplingRatio: number | null
   resamplingConsistent: boolean
+  avgResamplingLatencyMs: number | null
+  maxResamplingLatencyMs: number | null
+  filterConfig: AudioResamplerFilterInfo | null
   vadSpeechStartMs: number | null
   vadSpeechEndMs: number | null
   vadSegmentDurationMs: number | null
@@ -82,7 +98,8 @@ export function analyzeAudioSegment(
 }
 
 export interface SessionAudioDiagnostics {
-  recordFrame(samples: Float32Array, meta?: { seq?: number; sourceSampleRate?: number }): void
+  recordFrame(samples: Float32Array, meta?: AudioFrameMeta): void
+  recordDroppedFrame(): void
   recordVadSpeechStart(elapsedMs: number): void
   recordVadSpeechEnd(elapsedMs: number, segmentSampleCount?: number): void
   getSummary(nowMs?: number): SessionAudioDiagnosticSummary
@@ -94,17 +111,30 @@ export function createSessionAudioDiagnostics(
   let receivedFrames = 0
   let missingFrames = 0
   let duplicateFrames = 0
+  let droppedFrames = 0
   let highestSeq = 0
   const seenSeqs = new Set<number>()
 
   let totalSamples = 0
+  let totalInputSamples = 0
+  let totalOutputSamples = 0
   let sumSq = 0
+  let inputSumSqWeighted = 0
+  let inputRmsSampleCount = 0
   let peakAmplitude = 0
   let clippedSamples = 0
+  let inputClippedSamples = 0
+  let hasInputClipMetric = false
+  let nonFiniteInputSamples = 0
   let activeRmsFrames = 0
 
   let firstSourceSampleRate: number | null = null
+  let deviceTrackSampleRate: number | null = null
   let resamplingConsistent = true
+  let latencySumMs = 0
+  let latencySamples = 0
+  let maxResamplingLatencyMs: number | null = null
+  let filterConfig: AudioResamplerFilterInfo | null = null
 
   let vadSpeechStartMs: number | null = null
   let vadSpeechEndMs: number | null = null
@@ -138,6 +168,52 @@ export function createSessionAudioDiagnostics(
           resamplingConsistent = false
         }
       }
+      if (
+        deviceTrackSampleRate === null &&
+        meta?.deviceTrackSampleRate !== undefined &&
+        Number.isFinite(meta.deviceTrackSampleRate)
+      ) {
+        deviceTrackSampleRate = meta.deviceTrackSampleRate
+      }
+
+      const outCount =
+        meta?.outputSampleCount !== undefined && meta.outputSampleCount >= 0
+          ? meta.outputSampleCount
+          : samples.length
+      totalOutputSamples += outCount
+
+      if (meta?.inputSampleCount !== undefined && meta.inputSampleCount >= 0) {
+        totalInputSamples += meta.inputSampleCount
+        if (
+          meta.inputRms !== undefined &&
+          Number.isFinite(meta.inputRms) &&
+          meta.inputSampleCount > 0
+        ) {
+          inputSumSqWeighted += meta.inputRms * meta.inputRms * meta.inputSampleCount
+          inputRmsSampleCount += meta.inputSampleCount
+        }
+        if (meta.inputClippedCount !== undefined && meta.inputClippedCount >= 0) {
+          inputClippedSamples += meta.inputClippedCount
+          hasInputClipMetric = true
+        }
+      }
+
+      if (meta?.nonFiniteInputCount !== undefined && meta.nonFiniteInputCount > 0) {
+        nonFiniteInputSamples += meta.nonFiniteInputCount
+      }
+
+      if (meta?.resamplingLatencyMs !== undefined && Number.isFinite(meta.resamplingLatencyMs)) {
+        latencySumMs += meta.resamplingLatencyMs
+        latencySamples += 1
+        maxResamplingLatencyMs =
+          maxResamplingLatencyMs === null
+            ? meta.resamplingLatencyMs
+            : Math.max(maxResamplingLatencyMs, meta.resamplingLatencyMs)
+      }
+
+      if (filterConfig === null && meta?.filterConfig) {
+        filterConfig = meta.filterConfig
+      }
 
       if (meta?.seq !== undefined && Number.isInteger(meta.seq) && meta.seq > 0) {
         if (seenSeqs.has(meta.seq)) {
@@ -155,6 +231,10 @@ export function createSessionAudioDiagnostics(
           }
         }
       }
+    },
+
+    recordDroppedFrame(): void {
+      droppedFrames += 1
     },
 
     recordVadSpeechStart(elapsedMs): void {
@@ -175,17 +255,39 @@ export function createSessionAudioDiagnostics(
         receivedFrames,
         missingFrames,
         duplicateFrames,
+        droppedFrames,
         totalSamples,
+        inputSampleCount: totalInputSamples,
+        outputSampleCount: totalOutputSamples,
         captureDurationMs: Math.max(0, Math.round(nowMs - sessionStartMs)),
         rms: totalSamples > 0 ? Number(Math.sqrt(sumSq / totalSamples).toFixed(4)) : 0,
+        inputRms:
+          inputRmsSampleCount > 0
+            ? Number(Math.sqrt(inputSumSqWeighted / inputRmsSampleCount).toFixed(4))
+            : null,
         peakAmplitude: Number(peakAmplitude.toFixed(4)),
         clippingPct:
           totalSamples > 0 ? Number(((clippedSamples / totalSamples) * 100).toFixed(3)) : 0,
+        inputClippingPct:
+          hasInputClipMetric && totalInputSamples > 0
+            ? Number(((inputClippedSamples / totalInputSamples) * 100).toFixed(3))
+            : null,
+        nonFiniteInputSamples,
         speechToSilenceRatio:
           receivedFrames > 0 ? Number((activeRmsFrames / receivedFrames).toFixed(3)) : 0,
         sourceSampleRate: firstSourceSampleRate,
+        deviceTrackSampleRate,
         targetSampleRate: VOICE_SAMPLE_RATE,
+        resamplingRatio:
+          firstSourceSampleRate !== null
+            ? Number((firstSourceSampleRate / VOICE_SAMPLE_RATE).toFixed(5))
+            : null,
         resamplingConsistent,
+        avgResamplingLatencyMs:
+          latencySamples > 0 ? Number((latencySumMs / latencySamples).toFixed(3)) : null,
+        maxResamplingLatencyMs:
+          maxResamplingLatencyMs !== null ? Number(maxResamplingLatencyMs.toFixed(3)) : null,
+        filterConfig,
         vadSpeechStartMs,
         vadSpeechEndMs,
         vadSegmentDurationMs

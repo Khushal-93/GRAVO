@@ -6,9 +6,15 @@ export interface EnvLoadSummary {
   loaded: boolean
   sourceFile: string | null
   hasMossCredentials: boolean
+  hasSarvamCredentials: boolean
 }
 
-const ALLOWED_ENV_KEYS = new Set(['MOSS_PROJECT_ID', 'MOSS_PROJECT_KEY', 'MOSS_INFERENCE_URL'])
+const ALLOWED_ENV_KEYS = new Set([
+  'MOSS_PROJECT_ID',
+  'MOSS_PROJECT_KEY',
+  'MOSS_INFERENCE_URL',
+  'SARVAM_API_KEY'
+])
 
 function stripQuotes(raw: string): string {
   const trimmed = raw.trim()
@@ -84,16 +90,19 @@ export function loadMainEnvironment(options: {
   const hasMossCredentials = Boolean(
     process.env['MOSS_PROJECT_ID']?.trim() && process.env['MOSS_PROJECT_KEY']?.trim()
   )
+  const hasSarvamCredentials = Boolean(process.env['SARVAM_API_KEY']?.trim())
 
   logger?.info('env', 'Environment credential check complete', {
     loaded,
     isPackaged,
-    hasMossCredentials
+    hasMossCredentials,
+    hasSarvamCredentials
   })
 
   return {
     loaded,
     sourceFile,
-    hasMossCredentials
+    hasMossCredentials,
+    hasSarvamCredentials
   }
 }

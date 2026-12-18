@@ -1,4 +1,6 @@
 import {
+  VOICE_BARGE_IN_CONFIRM_FRAMES,
+  VOICE_BARGE_IN_MIN_RMS,
   VOICE_END_OF_TURN_SILENCE_SEC,
   VOICE_FRAME_SAMPLES,
   VOICE_INITIAL_SILENCE_TIMEOUT_MS,
@@ -8,7 +10,8 @@ import {
   VOICE_PRE_SPEECH_MS,
   VOICE_SAMPLE_RATE,
   VOICE_VAD_THRESHOLD,
-  type VoiceEventType
+  type VoiceEventType,
+  type VoiceSessionMode
 } from '../../shared/voice'
 
 export interface VadEngineInstance {
@@ -56,6 +59,7 @@ export interface VadProcessedResult {
     type: VoiceEventType
     rmsLevel?: number
     sampleCount?: number
+    bargeIn?: boolean
     completedSegment?: Float32Array
     message?: string
   }>
@@ -76,8 +80,15 @@ export function computeNormalizedRms(samples: Float32Array): number {
   return Math.min(1, Math.max(0, rms * 4.5))
 }
 
+export interface VoiceSessionStartOptions {
+  nowMs?: number
+  mode?: VoiceSessionMode
+  suppressSilenceTimeout?: boolean
+}
+
 export interface VoiceActivityService {
-  startSession(nowMs?: number): void
+  startSession(nowMsOrOptions?: number | VoiceSessionStartOptions): void
+  setSilenceTimeoutSuppressed(suppressed: boolean, nowMs?: number): void
   processFrame(samples: Float32Array, nowMs?: number): VadProcessedResult
   stopSession(): void
   dispose(): void
@@ -123,8 +134,15 @@ export function createVoiceActivityService(deps: {
   let currentlyInSpeech = false
   let activeSpeechSamples = 0
   let silenceTimeoutEmitted = false
+  let sessionMode: VoiceSessionMode = 'standard'
+  let silenceTimeoutSuppressed = false
+  let bargeInConfirmFrames = 0
 
-  function resetState(nowMs: number): void {
+  function resetState(
+    nowMs: number,
+    mode: VoiceSessionMode = 'standard',
+    suppressSilence = false
+  ): void {
     vad.clear()
     vad.reset()
     sessionBuffer.reset()
@@ -133,6 +151,9 @@ export function createVoiceActivityService(deps: {
     currentlyInSpeech = false
     activeSpeechSamples = 0
     silenceTimeoutEmitted = false
+    sessionMode = mode
+    silenceTimeoutSuppressed = suppressSilence
+    bargeInConfirmFrames = 0
   }
 
   function recoverSegmentWithPreSpeech(segment: {
@@ -182,8 +203,26 @@ export function createVoiceActivityService(deps: {
   }
 
   return {
-    startSession(nowMs = Date.now()): void {
-      resetState(nowMs)
+    startSession(nowMsOrOptions?: number | VoiceSessionStartOptions): void {
+      if (typeof nowMsOrOptions === 'number') {
+        resetState(nowMsOrOptions, 'standard', false)
+      } else {
+        const opts = nowMsOrOptions ?? {}
+        resetState(
+          opts.nowMs ?? Date.now(),
+          opts.mode ?? 'standard',
+          Boolean(opts.suppressSilenceTimeout)
+        )
+      }
+    },
+
+    setSilenceTimeoutSuppressed(suppressed: boolean, nowMs = Date.now()): void {
+      if (silenceTimeoutSuppressed && !suppressed) {
+        // Begin fresh silence countdown once assistant audio stops.
+        sessionStartedAtMs = nowMs
+        silenceTimeoutEmitted = false
+      }
+      silenceTimeoutSuppressed = suppressed
     },
 
     processFrame(samples: Float32Array, nowMs = Date.now()): VadProcessedResult {
@@ -199,6 +238,63 @@ export function createVoiceActivityService(deps: {
 
       vad.acceptWaveform(samples)
       const detected = vad.isDetected()
+
+      if (sessionMode === 'barge_in') {
+        if (detected && rmsLevel >= VOICE_BARGE_IN_MIN_RMS) {
+          bargeInConfirmFrames += 1
+        } else if (!detected) {
+          bargeInConfirmFrames = 0
+        }
+
+        if (bargeInConfirmFrames >= VOICE_BARGE_IN_CONFIRM_FRAMES) {
+          sessionMode = 'standard'
+          silenceTimeoutSuppressed = false
+          currentlyInSpeech = true
+          speechDetectedInSession = true
+          activeSpeechSamples = samples.length * bargeInConfirmFrames
+          events.push({ type: 'speech-start', rmsLevel, bargeIn: true })
+        }
+
+        while (!vad.isEmpty()) {
+          if (sessionMode === 'barge_in') {
+            // Discard transient sub-threshold acoustic spikes before barge-in confirmation.
+            vad.pop()
+          } else {
+            const segment = vad.front(false)
+            vad.pop()
+            const completedSegment = recoverSegmentWithPreSpeech(segment)
+            currentlyInSpeech = false
+            activeSpeechSamples = 0
+            events.push({
+              type: 'speech-end',
+              sampleCount: completedSegment.length,
+              ...(completedSegment.length > 0 ? { completedSegment } : {}),
+              rmsLevel: 0
+            })
+          }
+        }
+
+        if (
+          sessionMode === 'barge_in' &&
+          !silenceTimeoutSuppressed &&
+          !speechDetectedInSession &&
+          !silenceTimeoutEmitted &&
+          nowMs - sessionStartedAtMs >= initialSilenceTimeoutMs
+        ) {
+          silenceTimeoutEmitted = true
+          events.push({
+            type: 'silence',
+            rmsLevel: 0,
+            message: 'No speech detected within 8 seconds.'
+          })
+        }
+
+        return {
+          rmsLevel: sessionMode === 'standard' && detected ? rmsLevel : 0,
+          speechActive: sessionMode === 'standard' && detected,
+          events
+        }
+      }
 
       if (detected && !currentlyInSpeech) {
         currentlyInSpeech = true
@@ -232,6 +328,7 @@ export function createVoiceActivityService(deps: {
       }
 
       if (
+        !silenceTimeoutSuppressed &&
         !speechDetectedInSession &&
         !silenceTimeoutEmitted &&
         nowMs - sessionStartedAtMs >= initialSilenceTimeoutMs
@@ -259,6 +356,9 @@ export function createVoiceActivityService(deps: {
       currentlyInSpeech = false
       activeSpeechSamples = 0
       silenceTimeoutEmitted = false
+      sessionMode = 'standard'
+      silenceTimeoutSuppressed = false
+      bargeInConfirmFrames = 0
     },
 
     dispose(): void {

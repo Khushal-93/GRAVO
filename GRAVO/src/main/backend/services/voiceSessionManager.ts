@@ -5,6 +5,7 @@ import {
   VOICE_SAMPLE_RATE,
   type ReportVoiceDeviceStatusRequest,
   type SelectVoiceDeviceRequest,
+  type StartVoiceSessionRequest,
   type StartVoiceSessionResponse,
   type StopVoiceSessionRequest,
   type SttRuntimeState,
@@ -14,6 +15,7 @@ import {
   type VoicePermissionState,
   type VoiceProcessingStage,
   type VoiceRuntimeStatus,
+  type VoiceSessionMode,
   type VoiceSessionState,
   type VoiceStateChangedEvent,
   type VoiceTranscriptEvent,
@@ -31,6 +33,9 @@ import {
   resolveDefaultSttModelDir,
   WHISPER_BASE_EN_MANIFEST
 } from '../../voice/sttModelManager'
+import type { SpeechProviderRegistry } from '../../voice/speechProviderRegistry'
+import { openSarvamSttStream, type SarvamSttLiveSession } from '../../voice/sarvamSttAdapter'
+import type { TranscriptCorrectionService } from '../../voice/transcriptCorrectionService'
 import type { AppLogger } from '../logger'
 import { validateAudioFramePacket } from '../validators'
 import type { SendPromptServiceOutcome } from './conversationService'
@@ -69,8 +74,10 @@ export interface VoiceWorkerLike {
 export interface VoiceSessionManager {
   getStatus(): VoiceRuntimeStatus
   isMediaAccessAllowed(): boolean
+  setTtsPlaybackActive(active: boolean): void
+  cancelPendingTurn(): void
   startSession(
-    req: { deviceId?: string; sampleRate: number },
+    req: StartVoiceSessionRequest,
     attachRendererPort: (port: PortLike, sessionId: string) => void
   ): Promise<{ ok: true; data: StartVoiceSessionResponse } | { ok: false; error: IpcError }>
   stopSession(req: StopVoiceSessionRequest): { ok: true; stopped: boolean }
@@ -94,6 +101,7 @@ type WorkerInboundStatus =
       eventType?: VoiceEventType
       rmsLevel?: number
       sampleCount?: number
+      bargeIn?: boolean
       message?: string
     }
   | {
@@ -133,7 +141,14 @@ export function createVoiceSessionManager(deps: {
   emitVadEvent: (event: VoiceVadEvent) => void
   emitTranscript?: (event: VoiceTranscriptEvent) => void
   emitTurnCompleted?: (event: VoiceTurnCompletedEvent) => void
-  onTranscriptSubmit?: (prompt: string) => Promise<SendPromptServiceOutcome>
+  onBargeInDetected?: (sessionId: string) => void
+  onTranscriptSubmit?: (
+    prompt: string,
+    options?: { signal?: AbortSignal; turnId?: string }
+  ) => Promise<SendPromptServiceOutcome>
+  speechProviderRegistry?: SpeechProviderRegistry
+  transcriptCorrectionService?: TranscriptCorrectionService
+  openCloudSttStream?: typeof openSarvamSttStream
   nowMs?: () => number
 }): VoiceSessionManager {
   const nowMs = deps.nowMs ?? (() => Date.now())
@@ -161,7 +176,16 @@ export function createVoiceSessionManager(deps: {
 
   let activeSessionId: string | null = null
   let activeState: VoiceSessionState = 'idle'
+  let activeMode: VoiceSessionMode = 'standard'
+  let ttsPlaybackActive = false
+  let turnAbortController: AbortController | null = null
   let processingStage: VoiceProcessingStage = null
+  let sessionUseCloudStt = false
+  let sessionAllowLocalFallback = true
+  let sessionSttSubmitted = false
+  let cloudSpeechStarted = false
+  let cloudPreSpeechRing: Float32Array[] = []
+  let cloudSttStream: SarvamSttLiveSession | null = null
   let activeMainPort: PortLike | null = null
   let permissionState: VoicePermissionState = 'prompt'
   let micAvailable = true
@@ -182,6 +206,7 @@ export function createVoiceSessionManager(deps: {
       sessionId: activeSessionId,
       state: activeState,
       processingStage,
+      mode: activeMode,
       micActive: activeSessionId !== null && activeState === 'listening',
       ...(lastErrorMessage ? { errorMessage: lastErrorMessage } : {})
     })
@@ -204,12 +229,37 @@ export function createVoiceSessionManager(deps: {
     droppedFramesInWindow = 0
   }
 
+  function abortPendingConversationTurn(): void {
+    if (turnAbortController) {
+      turnAbortController.abort()
+      turnAbortController = null
+    }
+  }
+
+  function releaseCloudStt(): void {
+    if (cloudSttStream) {
+      try {
+        cloudSttStream.cancel()
+      } catch {
+        // Ignore cancel cleanup failures.
+      }
+      cloudSttStream = null
+    }
+    cloudSpeechStarted = false
+    cloudPreSpeechRing = []
+  }
+
   function terminateSessionInternal(nextState: VoiceSessionState, errorMsg?: string): void {
     const prevSessionId = activeSessionId
     activeSessionId = null
     activeState = nextState
+    activeMode = 'standard'
     processingStage = null
     lastErrorMessage = errorMsg
+    sessionUseCloudStt = false
+    sessionSttSubmitted = false
+    releaseCloudStt()
+    abortPendingConversationTurn()
     releaseActivePort()
     resetRateLimiter()
     if (prevSessionId && sessionDiagnostics) {
@@ -254,9 +304,14 @@ export function createVoiceSessionManager(deps: {
       elapsedMs: Math.max(0, nowMs() - sessionStartedAtMs)
     })
 
-    if (status === 'cancelled') {
+    if (status === 'cancelled' || status === 'partial') {
       return
     }
+
+    if (sessionSttSubmitted) {
+      return
+    }
+    sessionSttSubmitted = true
 
     if (status === 'empty') {
       const message = msg.message ?? 'No clear speech recognized. Click microphone to try again.'
@@ -284,9 +339,9 @@ export function createVoiceSessionManager(deps: {
       return
     }
 
-    const transcript =
+    const rawTranscript =
       typeof msg.text === 'string' ? msg.text.trim().slice(0, VOICE_MAX_TRANSCRIPT_CHARS) : ''
-    if (!transcript) {
+    if (!rawTranscript) {
       deps.emitTranscript?.({
         sessionId: sid,
         status: 'empty',
@@ -298,10 +353,47 @@ export function createVoiceSessionManager(deps: {
       return
     }
 
+    activeState = 'processing'
+    processingStage = 'thinking'
+    emitState()
+
+    abortPendingConversationTurn()
+    const turnController = new AbortController()
+    turnAbortController = turnController
+
+    let finalTranscript = rawTranscript
+    if (deps.transcriptCorrectionService) {
+      try {
+        const correctionResult = await deps.transcriptCorrectionService.correctTranscript(
+          rawTranscript,
+          {
+            signal: turnController.signal,
+            sessionId: sid
+          }
+        )
+        if (activeSessionId !== sid || turnController.signal.aborted) {
+          deps.logger.warn('voice', 'Discarded stale transcript correction result', {
+            stage: 'transcript_correction',
+            ok: false,
+            sid: abbrevSessionId(sid)
+          })
+          return
+        }
+        if (correctionResult.finalTranscript.trim().length > 0) {
+          finalTranscript = correctionResult.finalTranscript
+        }
+      } catch {
+        // Fallback safely to rawTranscript if correction throws unexpectedly.
+        if (activeSessionId !== sid || turnController.signal.aborted) {
+          return
+        }
+      }
+    }
+
     deps.emitTranscript?.({
       sessionId: sid,
       status: 'ok',
-      text: transcript,
+      text: finalTranscript,
       durationMs: msg.durationMs,
       audioDurationMs: msg.audioDurationMs
     })
@@ -311,15 +403,14 @@ export function createVoiceSessionManager(deps: {
       return
     }
 
-    activeState = 'processing'
-    processingStage = 'thinking'
-    emitState()
-
     try {
       const submitStartMs = nowMs()
-      const outcome = await deps.onTranscriptSubmit(transcript)
+      const outcome = await deps.onTranscriptSubmit(finalTranscript, {
+        signal: turnController.signal,
+        turnId: sid
+      })
       // Stale-session protection: user may have stopped or started a new session while awaiting LLM.
-      if (activeSessionId !== sid) {
+      if (activeSessionId !== sid || turnController.signal.aborted) {
         deps.logger.warn('voice', 'Discarded stale conversation outcome', {
           stage: 'conversation_submit',
           ok: false,
@@ -474,7 +565,103 @@ export function createVoiceSessionManager(deps: {
               activeState = 'processing'
               processingStage = 'transcribing'
               emitState()
+
+              if (sessionUseCloudStt) {
+                const sid = msg.sessionId
+                const activeStream = cloudSttStream
+                cloudSttStream = null
+                cloudSpeechStarted = false
+                cloudPreSpeechRing = []
+                if (!activeStream) {
+                  void handleSttResult({
+                    type: 'stt-result',
+                    sessionId: sid,
+                    status: 'empty',
+                    durationMs: 0,
+                    audioDurationMs: 0,
+                    message: 'No clear speech captured for Sarvam Saaras.'
+                  })
+                } else {
+                  void activeStream.flushAndComplete().then((cloudOutcome) => {
+                    if (activeSessionId !== sid) return
+                    if (cloudOutcome.status === 'error') {
+                      if (sessionAllowLocalFallback && sttState === 'ready' && worker) {
+                        deps.logger.warn(
+                          'voice',
+                          'Sarvam Saaras failed; falling back to local Whisper as permitted',
+                          { sid: abbrevSessionId(sid), failureKind: cloudOutcome.failureKind }
+                        )
+                        worker.postMessage({ type: 'transcribe-segment', sessionId: sid })
+                        return
+                      }
+                      void handleSttResult({
+                        type: 'stt-result',
+                        sessionId: sid,
+                        status: 'error',
+                        durationMs: cloudOutcome.durationMs,
+                        audioDurationMs: cloudOutcome.audioDurationMs,
+                        message: cloudOutcome.message
+                      })
+                      return
+                    }
+                    void handleSttResult({
+                      type: 'stt-result',
+                      sessionId: sid,
+                      status: cloudOutcome.status,
+                      text: cloudOutcome.text,
+                      durationMs: cloudOutcome.durationMs,
+                      audioDurationMs: cloudOutcome.audioDurationMs,
+                      message: cloudOutcome.message
+                    })
+                  })
+                }
+              }
             } else if (msg.eventType === 'speech-start') {
+              const triggeredBargeIn = activeMode === 'barge_in' || Boolean(msg.bargeIn)
+              if (triggeredBargeIn) {
+                activeMode = 'standard'
+                ttsPlaybackActive = false
+                deps.logger.info('voice', 'Stage barge_in_triggered', {
+                  stage: 'barge_in_triggered',
+                  ok: true,
+                  sid: abbrevSessionId(msg.sessionId),
+                  elapsedMs: Math.max(0, nowMs() - sessionStartedAtMs)
+                })
+                deps.onBargeInDetected?.(msg.sessionId)
+              }
+              if (sessionUseCloudStt && !cloudSpeechStarted) {
+                const registry = deps.speechProviderRegistry
+                const policy = registry?.evaluatePolicy()
+                const cloudSettings = registry?.getSettings()
+                const apiKey = registry?.getSarvamApiKey()
+                if (policy?.stt.cloudUploadPermitted && apiKey) {
+                  cloudSpeechStarted = true
+                  const sid = msg.sessionId
+                  const openStreamFn = deps.openCloudSttStream ?? openSarvamSttStream
+                  cloudSttStream = openStreamFn({
+                    sessionId: sid,
+                    apiKey,
+                    cloudUploadPermitted: true,
+                    sampleRate: VOICE_SAMPLE_RATE,
+                    languageCode: cloudSettings?.sarvamLanguageCode,
+                    mode: cloudSettings?.sarvamSttMode,
+                    keyterms: cloudSettings?.sarvamKeyterms,
+                    onPartialTranscript: (partialText) => {
+                      if (activeSessionId === sid && !sessionSttSubmitted) {
+                        deps.emitTranscript?.({
+                          sessionId: sid,
+                          status: 'partial',
+                          text: partialText
+                        })
+                      }
+                    }
+                  })
+                  for (const buffered of cloudPreSpeechRing) {
+                    cloudSttStream.sendAudioFrame(buffered)
+                  }
+                  cloudPreSpeechRing = []
+                }
+              }
               sessionDiagnostics?.recordVadSpeechStart(nowMs() - sessionStartedAtMs)
               activeState = 'listening'
               processingStage = null
@@ -495,6 +682,7 @@ export function createVoiceSessionManager(deps: {
               type: msg.eventType,
               ...(msg.rmsLevel !== undefined ? { rmsLevel: msg.rmsLevel } : {}),
               ...(msg.sampleCount !== undefined ? { sampleCount: msg.sampleCount } : {}),
+              ...(msg.bargeIn ? { bargeIn: true } : {}),
               ...(msg.message ? { message: msg.message } : {})
             })
           }
@@ -556,10 +744,7 @@ export function createVoiceSessionManager(deps: {
       return false
     }
 
-    sessionDiagnostics?.recordFrame(check.value.samples, {
-      seq: check.value.seq,
-      sourceSampleRate: check.value.sourceSampleRate
-    })
+    sessionDiagnostics?.recordFrame(check.value.samples, check.value)
     sessionRxFrames += 1
     if (sessionRxFrames === 1 || sessionRxFrames % 25 === 0) {
       deps.logger.debug('voice', 'Stage main_port_rx', {
@@ -569,7 +754,17 @@ export function createVoiceSessionManager(deps: {
         frameCount: sessionRxFrames,
         sampleCount: check.value.samples.length,
         sampleRate: check.value.sampleRate,
+        ...(check.value.sourceSampleRate !== undefined
+          ? { sourceSampleRate: check.value.sourceSampleRate }
+          : {}),
+        ...(check.value.deviceTrackSampleRate !== undefined
+          ? { deviceTrackSampleRate: check.value.deviceTrackSampleRate }
+          : {}),
+        ...(check.value.inputRms !== undefined ? { inputRms: check.value.inputRms } : {}),
         rmsLevel: measureRms(check.value.samples),
+        ...(check.value.resamplingLatencyMs !== undefined
+          ? { resamplingLatencyMs: check.value.resamplingLatencyMs }
+          : {}),
         elapsedMs: Math.max(0, nowMs() - sessionStartedAtMs)
       })
     }
@@ -583,6 +778,7 @@ export function createVoiceSessionManager(deps: {
     rateWindowFrameCount += 1
     if (rateWindowFrameCount > VOICE_MAX_FRAMES_PER_SECOND) {
       droppedFramesInWindow += 1
+      sessionDiagnostics?.recordDroppedFrame()
       if (droppedFramesInWindow === 1) {
         deps.logger.warn('voice', 'Rate-limited incoming audio frames', {
           stage: 'main_to_worker_forward',
@@ -609,6 +805,16 @@ export function createVoiceSessionManager(deps: {
       sessionId: check.value.sessionId,
       samples: check.value.samples
     })
+    if (sessionUseCloudStt) {
+      if (cloudSpeechStarted && cloudSttStream) {
+        cloudSttStream.sendAudioFrame(check.value.samples)
+      } else {
+        cloudPreSpeechRing.push(new Float32Array(check.value.samples))
+        if (cloudPreSpeechRing.length > 16) {
+          cloudPreSpeechRing.shift()
+        }
+      }
+    }
     sessionForwardedFrames += 1
     if (sessionForwardedFrames === 1 || sessionForwardedFrames % 25 === 0) {
       deps.logger.debug('voice', 'Stage main_to_worker_forward', {
@@ -635,6 +841,7 @@ export function createVoiceSessionManager(deps: {
         permissionState,
         activeState,
         processingStage,
+        mode: activeMode,
         activeSessionId,
         selectedDeviceId,
         selectedDeviceLabel,
@@ -650,6 +857,28 @@ export function createVoiceSessionManager(deps: {
       return activeSessionId !== null && activeState === 'listening'
     },
 
+    setTtsPlaybackActive(active: boolean): void {
+      if (ttsPlaybackActive === active) {
+        return
+      }
+      ttsPlaybackActive = active
+      if (worker && vadState === 'ready' && activeSessionId && activeState === 'listening') {
+        try {
+          worker.postMessage({ type: 'set-barge-in-tts-state', ttsActive: active })
+        } catch {
+          // Ignore worker state sync failures.
+        }
+      }
+    },
+
+    cancelPendingTurn(): void {
+      if (activeSessionId && activeState === 'processing') {
+        terminateSessionInternal('idle')
+      } else {
+        abortPendingConversationTurn()
+      }
+    },
+
     async startSession(req, attachRendererPort) {
       if (activeSessionId) {
         terminateSessionInternal('idle')
@@ -659,6 +888,35 @@ export function createVoiceSessionManager(deps: {
         selectedDeviceId = req.deviceId
       }
 
+      const requestedMode: VoiceSessionMode = req.mode ?? 'standard'
+      const suppressSilence = req.ttsActive ?? (requestedMode === 'barge_in' && ttsPlaybackActive)
+
+      const registryPolicy = deps.speechProviderRegistry?.evaluatePolicy()
+      const registrySettings = deps.speechProviderRegistry?.getSettings()
+      if (
+        registryPolicy &&
+        registryPolicy.stt.requestedProvider === 'cloud-sarvam-saaras' &&
+        !registryPolicy.stt.cloudUploadPermitted &&
+        !registrySettings?.allowCloudToLocalFallback
+      ) {
+        return {
+          ok: false,
+          error: {
+            code: 'PROVIDER_UNAVAILABLE',
+            service: 'voice',
+            message:
+              registryPolicy.stt.blockedReason ??
+              'Sarvam Saaras STT is selected without required consent or API key.'
+          }
+        }
+      }
+
+      const useCloudForSession = Boolean(
+        registryPolicy?.stt.effectiveProvider === 'cloud-sarvam-saaras' &&
+        registryPolicy.stt.cloudUploadPermitted &&
+        deps.speechProviderRegistry?.getSarvamApiKey()
+      )
+
       const sessionId = randomUUID()
       sessionStartedAtMs = nowMs()
       sessionDiagnostics = createSessionAudioDiagnostics(sessionStartedAtMs)
@@ -666,6 +924,13 @@ export function createVoiceSessionManager(deps: {
       sessionForwardedFrames = 0
       activeSessionId = sessionId
       activeState = 'listening'
+      activeMode = requestedMode
+      ttsPlaybackActive = suppressSilence
+      sessionUseCloudStt = useCloudForSession
+      sessionAllowLocalFallback = registrySettings?.allowCloudToLocalFallback ?? true
+      sessionSttSubmitted = false
+      cloudSpeechStarted = false
+      cloudPreSpeechRing = []
       processingStage = null
       lastErrorMessage = undefined
       resetRateLimiter()
@@ -683,7 +948,7 @@ export function createVoiceSessionManager(deps: {
         }
       }
 
-      if (sttState !== 'ready') {
+      if (!useCloudForSession && sttState !== 'ready') {
         const msg =
           sttErrorMessage ?? `Local STT model (${sttModelId}) is not ready. ${sttSetupInstructions}`
         terminateSessionInternal('error', msg)
@@ -715,7 +980,13 @@ export function createVoiceSessionManager(deps: {
       })
       activeMainPort.start()
 
-      worker.postMessage({ type: 'start-session', sessionId })
+      worker.postMessage({
+        type: 'start-session',
+        sessionId,
+        mode: requestedMode,
+        ttsActive: suppressSilence,
+        skipLocalStt: useCloudForSession
+      })
       attachRendererPort(channel.port2, sessionId)
       emitState()
 
@@ -723,6 +994,7 @@ export function createVoiceSessionManager(deps: {
         stage: 'voice_session_create',
         ok: true,
         sid: abbrevSessionId(sessionId),
+        mode: requestedMode,
         sampleRate: VOICE_SAMPLE_RATE,
         elapsedMs: Math.max(0, nowMs() - sessionStartedAtMs)
       })
@@ -733,7 +1005,8 @@ export function createVoiceSessionManager(deps: {
           sessionId,
           sampleRate: VOICE_SAMPLE_RATE,
           frameSamples: 512,
-          state: 'listening'
+          state: 'listening',
+          mode: requestedMode
         }
       }
     },
