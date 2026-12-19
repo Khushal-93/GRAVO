@@ -1,6 +1,16 @@
-import type { JSX } from 'react'
-import { ArrowLeft, RefreshCw, Trash2 } from 'lucide-react'
-import type { SystemStatus, TaskRuntimeStatus } from '../../../shared/ipc'
+import { useState, type JSX } from 'react'
+import { Archive, ArrowLeft, Check, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import type { PersistedConversation, SystemStatus, TaskRuntimeStatus } from '../../../shared/ipc'
+import {
+  INITIAL_MEMORY_CATEGORIES,
+  MEMORY_MAX_PER_PROMPT,
+  MEMORY_MIN_PER_PROMPT,
+  type MemoryRuntimeSnapshot,
+  type MemorySettings,
+  type PersistedMemoryCandidate,
+  type PersistedMemoryItem,
+  type UpdateMemorySettingsRequest
+} from '../../../shared/memory'
 import {
   SARVAM_BULBUL_SPEAKER_OPTIONS,
   type SarvamLanguageCode,
@@ -29,6 +39,7 @@ import type {
   ProviderStatusItem,
   UiPreferences
 } from '../types/gravo'
+import { formatConversationTimestamp } from '../voice/conversationHistoryModel'
 
 interface PageHeaderProps {
   title: string
@@ -50,28 +61,74 @@ function PageHeader({ title, subtitle, action }: PageHeaderProps): JSX.Element {
 
 interface ConversationsViewProps {
   drafts: readonly LocalCommandDraft[]
-  onClearDrafts: () => Promise<void>
+  conversations: readonly PersistedConversation[]
+  activeConversationId: string | null
+  includeArchived: boolean
+  isLoadingHistory: boolean
+  isLoadingMessages: boolean
+  conversationsHasMore: boolean
+  messagesHasMore: boolean
+  onNewConversation: () => Promise<void>
+  onSelectConversation: (conversationId: string) => Promise<void>
+  onRenameConversation: (conversationId: string, title: string) => Promise<boolean>
+  onArchiveConversation: (conversationId: string, archived: boolean) => Promise<void>
+  onDeleteConversation: (conversationId: string) => Promise<void>
+  onToggleIncludeArchived: (next: boolean) => Promise<void>
+  onLoadMoreConversations: () => Promise<void>
+  onLoadMoreMessages: () => Promise<void>
   onBackHome: () => void
 }
 
 export function ConversationsView({
   drafts,
-  onClearDrafts,
+  conversations,
+  activeConversationId,
+  includeArchived,
+  isLoadingHistory,
+  isLoadingMessages,
+  conversationsHasMore,
+  messagesHasMore,
+  onNewConversation,
+  onSelectConversation,
+  onRenameConversation,
+  onArchiveConversation,
+  onDeleteConversation,
+  onToggleIncludeArchived,
+  onLoadMoreConversations,
+  onLoadMoreMessages,
   onBackHome
 }: ConversationsViewProps): JSX.Element {
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+
+  const submitRename = async (id: string): Promise<void> => {
+    const trimmed = editingTitle.trim()
+    if (trimmed) {
+      await onRenameConversation(id, trimmed)
+    }
+    setEditingId(null)
+    setEditingTitle('')
+  }
+
   return (
     <div className="ap-page">
       <PageHeader
         title="Conversations"
-        subtitle="Session prompt history managed by the local backend."
+        subtitle="Persistent local SQLite conversation history."
         action={
           <>
-            {drafts.length > 0 && (
-              <button type="button" className="ap-btn" onClick={() => void onClearDrafts()}>
-                <Trash2 size={14} strokeWidth={1.6} />
-                <span>Clear</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="ap-btn"
+              onClick={() => void onToggleIncludeArchived(!includeArchived)}
+            >
+              <span>{includeArchived ? 'Hide archived' : 'Show archived'}</span>
+            </button>
+            <button type="button" className="ap-btn" onClick={() => void onNewConversation()}>
+              <Plus size={14} strokeWidth={1.6} />
+              <span>New</span>
+            </button>
             <button type="button" className="ap-btn" onClick={onBackHome}>
               <ArrowLeft size={14} strokeWidth={1.6} />
               <span>Home</span>
@@ -80,11 +137,165 @@ export function ConversationsView({
         }
       />
 
-      {drafts.length === 0 ? (
-        <p className="ap-empty">No conversations yet.</p>
+      {isLoadingHistory ? (
+        <p className="ap-empty">Loading conversations...</p>
+      ) : conversations.length === 0 ? (
+        <p className="ap-empty">No persisted conversations yet.</p>
       ) : (
-        <div className="ap-conversations-thread-wrap">
-          <ChatThread turns={drafts} />
+        <div className="ap-conversations-layout">
+          <div className="ap-conversations-list" role="list" aria-label="Saved Conversations">
+            {conversations.map((conv) => {
+              const isSelected = conv.id === activeConversationId
+              const isEditing = editingId === conv.id
+              const isConfirming = confirmDeleteId === conv.id
+              return (
+                <div
+                  key={conv.id}
+                  role="listitem"
+                  className={`ap-conv-row ${isSelected ? 'ap-conv-row--active' : ''}`}
+                >
+                  {isEditing ? (
+                    <form
+                      className="ap-history-rename-form"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void submitRename(conv.id)
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="ap-history-rename-input"
+                        value={editingTitle}
+                        maxLength={160}
+                        autoFocus
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                      />
+                      <button type="submit" className="ap-icon-btn" aria-label="Save title">
+                        <Check size={13} strokeWidth={1.7} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-icon-btn"
+                        aria-label="Cancel rename"
+                        onClick={() => setEditingId(null)}
+                      >
+                        <X size={13} strokeWidth={1.7} />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="ap-conv-row__select"
+                        onClick={() => {
+                          setConfirmDeleteId(null)
+                          void onSelectConversation(conv.id)
+                        }}
+                      >
+                        <span className="ap-conv-row__title">
+                          {conv.title}
+                          {conv.archivedAt ? ' (Archived)' : ''}
+                        </span>
+                        <span className="ap-conv-row__time">
+                          {formatConversationTimestamp(conv.updatedAt)}
+                        </span>
+                      </button>
+                      <div className="ap-conv-row__actions">
+                        {isConfirming ? (
+                          <>
+                            <button
+                              type="button"
+                              className="ap-btn"
+                              onClick={() => {
+                                setConfirmDeleteId(null)
+                                void onDeleteConversation(conv.id)
+                              }}
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              className="ap-btn"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="ap-icon-btn"
+                              title="Rename"
+                              aria-label={`Rename ${conv.title}`}
+                              onClick={() => {
+                                setEditingId(conv.id)
+                                setEditingTitle(conv.title)
+                              }}
+                            >
+                              <Pencil size={13} strokeWidth={1.6} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ap-icon-btn"
+                              title={conv.archivedAt ? 'Unarchive' : 'Archive'}
+                              aria-label={conv.archivedAt ? 'Unarchive' : 'Archive'}
+                              onClick={() =>
+                                void onArchiveConversation(conv.id, conv.archivedAt === null)
+                              }
+                            >
+                              <Archive size={13} strokeWidth={1.6} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ap-icon-btn"
+                              title="Delete"
+                              aria-label={`Delete ${conv.title}`}
+                              onClick={() => setConfirmDeleteId(conv.id)}
+                            >
+                              <Trash2 size={13} strokeWidth={1.6} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })}
+            {conversationsHasMore && (
+              <button
+                type="button"
+                className="ap-btn"
+                onClick={() => void onLoadMoreConversations()}
+              >
+                Load more conversations
+              </button>
+            )}
+          </div>
+
+          <div className="ap-conversations-thread-wrap">
+            {isLoadingMessages ? (
+              <p className="ap-empty">Loading messages...</p>
+            ) : !activeConversationId ? (
+              <p className="ap-empty">Select a conversation or start a new one.</p>
+            ) : drafts.length === 0 ? (
+              <p className="ap-empty">No messages in this conversation yet.</p>
+            ) : (
+              <>
+                {messagesHasMore && (
+                  <button
+                    type="button"
+                    className="ap-btn"
+                    onClick={() => void onLoadMoreMessages()}
+                  >
+                    Load more messages
+                  </button>
+                )}
+                <ChatThread turns={drafts} />
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -116,31 +327,406 @@ export function TasksView({ taskStatus }: TasksViewProps): JSX.Element {
   )
 }
 
-export function MemoryView(): JSX.Element {
+interface MemoryViewProps {
+  snapshot: MemoryRuntimeSnapshot | null
+  approvedMemories: readonly PersistedMemoryItem[]
+  pendingCandidates: readonly PersistedMemoryCandidate[]
+  categoryFilter: string
+  searchQuery: string
+  isLoading: boolean
+  onRefresh: () => Promise<void>
+  onSearchChange: (q: string) => Promise<void>
+  onCategoryChange: (cat: string) => Promise<void>
+  onApproveCandidate: (
+    candidateId: string,
+    editedContent?: string,
+    category?: string
+  ) => Promise<void>
+  onApproveBatch: (candidateIds: readonly string[]) => Promise<void>
+  onRejectCandidate: (candidateId: string) => Promise<void>
+  onUpdateMemory: (id: string, content: string, category?: string) => Promise<void>
+  onDeleteMemory: (id: string) => Promise<void>
+  onClearApproved: () => Promise<void>
+  onUpdateSettings: (patch: UpdateMemorySettingsRequest) => Promise<void>
+  onViewSourceConversation: (conversationId: string) => Promise<void>
+}
+
+export function MemoryView({
+  snapshot,
+  approvedMemories,
+  pendingCandidates,
+  categoryFilter,
+  searchQuery,
+  isLoading,
+  onRefresh,
+  onSearchChange,
+  onCategoryChange,
+  onApproveCandidate,
+  onApproveBatch,
+  onRejectCandidate,
+  onUpdateMemory,
+  onDeleteMemory,
+  onClearApproved,
+  onUpdateSettings,
+  onViewSourceConversation
+}: MemoryViewProps): JSX.Element {
+  const [editingCandidateId, setEditingCandidateId] = useState<string | null>(null)
+  const [editingCandidateText, setEditingCandidateText] = useState('')
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null)
+  const [editingMemoryText, setEditingMemoryText] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  const settings: MemorySettings = snapshot?.settings ?? {
+    extractionEnabled: true,
+    retrievalEnabled: true,
+    maxMemoriesPerPrompt: 5
+  }
+
   return (
     <div className="ap-page">
-      <PageHeader title="Memory" subtitle="Context, preferences, and semantic recall." />
-      <div className="ap-list">
-        <div className="ap-row">
-          <div className="ap-row__main">
-            <span className="ap-row__title">Session memory</span>
-            <span className="ap-row__sub">In-memory local backend draft store</span>
-          </div>
-          <span className="ap-row__meta">Local</span>
+      <PageHeader
+        title="Memory"
+        subtitle="Local-first conversational memory with explicit user approval."
+        action={
+          <button type="button" className="ap-btn" onClick={() => void onRefresh()}>
+            <RefreshCw size={14} strokeWidth={1.6} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
+
+      <div className="ap-settings-group">
+        <div className="ap-settings-group__header">
+          <h2 className="ap-section-label">Pending Review ({pendingCandidates.length})</h2>
+          {pendingCandidates.length > 1 && (
+            <button
+              type="button"
+              className="ap-btn"
+              onClick={() => void onApproveBatch(pendingCandidates.map((c) => c.id))}
+            >
+              <Check size={13} strokeWidth={1.6} />
+              <span>Approve all</span>
+            </button>
+          )}
         </div>
-        <div className="ap-row">
-          <div className="ap-row__main">
-            <span className="ap-row__title">Moss semantic index</span>
-            <span className="ap-row__sub">Persistent context retrieval</span>
+
+        {isLoading ? (
+          <p className="ap-empty">Loading memory candidates...</p>
+        ) : pendingCandidates.length === 0 ? (
+          <p className="ap-empty">No pending memory suggestions.</p>
+        ) : (
+          <div className="ap-list">
+            {pendingCandidates.map((cand) => {
+              const isEditing = editingCandidateId === cand.id
+              return (
+                <div key={cand.id} className="ap-row ap-memory-row">
+                  <div className="ap-row__main">
+                    {isEditing ? (
+                      <form
+                        className="ap-history-rename-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          const trimmed = editingCandidateText.trim()
+                          if (trimmed) {
+                            void onApproveCandidate(cand.id, trimmed, cand.category)
+                          }
+                          setEditingCandidateId(null)
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="ap-history-rename-input"
+                          value={editingCandidateText}
+                          maxLength={500}
+                          autoFocus
+                          onChange={(e) => setEditingCandidateText(e.target.value)}
+                        />
+                        <button type="submit" className="ap-btn">
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="ap-btn"
+                          onClick={() => setEditingCandidateId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <span className="ap-row__title">{cand.content}</span>
+                        <span className="ap-row__sub">
+                          Category: {cand.category} · Importance: {cand.importanceScore.toFixed(2)}
+                          {cand.conflictReason ? ` · ${cand.conflictReason}` : ''}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {!isEditing && (
+                    <div className="ap-memory-actions">
+                      {cand.sourceConversationId && (
+                        <button
+                          type="button"
+                          className="ap-btn"
+                          onClick={() => void onViewSourceConversation(cand.sourceConversationId!)}
+                        >
+                          Source
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ap-btn"
+                        onClick={() => void onApproveCandidate(cand.id)}
+                      >
+                        <Check size={13} strokeWidth={1.6} />
+                        <span>Approve</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-icon-btn"
+                        title="Edit before approval"
+                        aria-label="Edit candidate"
+                        onClick={() => {
+                          setEditingCandidateId(cand.id)
+                          setEditingCandidateText(cand.content)
+                        }}
+                      >
+                        <Pencil size={13} strokeWidth={1.6} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-icon-btn"
+                        title="Reject"
+                        aria-label="Reject candidate"
+                        onClick={() => void onRejectCandidate(cand.id)}
+                      >
+                        <X size={13} strokeWidth={1.6} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          <span className="ap-row__meta">Not Connected</span>
+        )}
+      </div>
+
+      <div className="ap-settings-group">
+        <div className="ap-settings-group__header">
+          <h2 className="ap-section-label">Approved Memories ({approvedMemories.length})</h2>
+          <div className="ap-memory-filters">
+            <input
+              type="text"
+              className="ap-history-rename-input"
+              placeholder="Search memories..."
+              aria-label="Search approved memories"
+              value={searchQuery}
+              onChange={(e) => void onSearchChange(e.target.value)}
+            />
+            <select
+              className="ap-select"
+              aria-label="Filter memory category"
+              value={categoryFilter}
+              onChange={(e) => void onCategoryChange(e.target.value)}
+            >
+              <option value="all">All categories</option>
+              {INITIAL_MEMORY_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="ap-row">
-          <div className="ap-row__main">
-            <span className="ap-row__title">Local database</span>
-            <span className="ap-row__sub">Conversation and episodic history</span>
+
+        {approvedMemories.length === 0 ? (
+          <p className="ap-empty">No approved memories stored yet.</p>
+        ) : (
+          <div className="ap-list">
+            {approvedMemories.map((mem) => {
+              const isEditing = editingMemoryId === mem.id
+              return (
+                <div key={mem.id} className="ap-row ap-memory-row">
+                  <div className="ap-row__main">
+                    {isEditing ? (
+                      <form
+                        className="ap-history-rename-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          const trimmed = editingMemoryText.trim()
+                          if (trimmed) {
+                            void onUpdateMemory(mem.id, trimmed, mem.category)
+                          }
+                          setEditingMemoryId(null)
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="ap-history-rename-input"
+                          value={editingMemoryText}
+                          maxLength={500}
+                          autoFocus
+                          onChange={(e) => setEditingMemoryText(e.target.value)}
+                        />
+                        <button type="submit" className="ap-btn">
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="ap-btn"
+                          onClick={() => setEditingMemoryId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <span className="ap-row__title">{mem.content}</span>
+                        <span className="ap-row__sub">
+                          {mem.category} · Updated {formatConversationTimestamp(mem.updatedAt)} · v
+                          {mem.version}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {!isEditing && (
+                    <div className="ap-memory-actions">
+                      {mem.sourceConversationId && (
+                        <button
+                          type="button"
+                          className="ap-btn"
+                          onClick={() => void onViewSourceConversation(mem.sourceConversationId!)}
+                        >
+                          Source
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ap-icon-btn"
+                        title="Edit memory"
+                        aria-label="Edit memory"
+                        onClick={() => {
+                          setEditingMemoryId(mem.id)
+                          setEditingMemoryText(mem.content)
+                        }}
+                      >
+                        <Pencil size={13} strokeWidth={1.6} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-icon-btn"
+                        title="Delete memory"
+                        aria-label="Delete memory"
+                        onClick={() => void onDeleteMemory(mem.id)}
+                      >
+                        <Trash2 size={13} strokeWidth={1.6} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          <span className="ap-row__meta">Not Connected</span>
+        )}
+      </div>
+
+      <div className="ap-settings-group">
+        <h2 className="ap-section-label">Memory Controls</h2>
+        <div className="ap-list">
+          <div className="ap-row">
+            <div className="ap-row__main">
+              <span className="ap-row__title">Automatic candidate extraction</span>
+              <span className="ap-row__sub">
+                Local Ollama ({snapshot?.extractionModel ?? 'qwen3.5:4b'}) analyzes completed turns
+                asynchronously
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.extractionEnabled}
+              className={`ap-toggle ${settings.extractionEnabled ? 'ap-toggle--on' : ''}`}
+              onClick={() =>
+                void onUpdateSettings({ extractionEnabled: !settings.extractionEnabled })
+              }
+            >
+              <span className="ap-toggle__thumb" />
+            </button>
+          </div>
+
+          <div className="ap-row">
+            <div className="ap-row__main">
+              <span className="ap-row__title">Memory context retrieval</span>
+              <span className="ap-row__sub">
+                Inject relevant approved memories into Moss and Ollama prompts
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.retrievalEnabled}
+              className={`ap-toggle ${settings.retrievalEnabled ? 'ap-toggle--on' : ''}`}
+              onClick={() =>
+                void onUpdateSettings({ retrievalEnabled: !settings.retrievalEnabled })
+              }
+            >
+              <span className="ap-toggle__thumb" />
+            </button>
+          </div>
+
+          <div className="ap-row">
+            <div className="ap-row__main">
+              <span className="ap-row__title">Max memories per prompt</span>
+              <span className="ap-row__sub">Bound injected context size</span>
+            </div>
+            <select
+              className="ap-select"
+              aria-label="Max memories per prompt"
+              value={settings.maxMemoriesPerPrompt}
+              onChange={(e) =>
+                void onUpdateSettings({
+                  maxMemoriesPerPrompt: Math.max(
+                    MEMORY_MIN_PER_PROMPT,
+                    Math.min(MEMORY_MAX_PER_PROMPT, Number(e.target.value))
+                  )
+                })
+              }
+            >
+              {[1, 2, 3, 5, 8, 10, 12].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="ap-row">
+            <div className="ap-row__main">
+              <span className="ap-row__title">Clear approved memories</span>
+              <span className="ap-row__sub">Permanently delete all approved memory items</span>
+            </div>
+            {confirmClear ? (
+              <div className="ap-memory-actions">
+                <button
+                  type="button"
+                  className="ap-btn"
+                  onClick={() => {
+                    setConfirmClear(false)
+                    void onClearApproved()
+                  }}
+                >
+                  Confirm clear
+                </button>
+                <button type="button" className="ap-btn" onClick={() => setConfirmClear(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="ap-btn" onClick={() => setConfirmClear(true)}>
+                Clear all
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

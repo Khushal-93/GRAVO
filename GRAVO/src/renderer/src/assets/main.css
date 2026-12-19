@@ -806,3 +806,236 @@
     animation: none !important;
   }
 }
+
+/* ===== Monochrome Sidebar History ===== */
+.ap-sidebar-history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  margin-top: var(--ap-space-5);
+  padding-top: var(--ap-space-4);
+  border-top: 1px solid var(--ap-border-subtle);
+}
+
+.ap-sidebar-history__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--ap-space-2);
+  margin-bottom: var(--ap-space-2);
+}
+
+.ap-sidebar-history__label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ap-medium-gray);
+}
+
+.ap-sidebar-history__empty {
+  padding: var(--ap-space-2);
+  font-size: 12px;
+  color: var(--ap-medium-gray);
+}
+
+.ap-sidebar-history__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.ap-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--ap-radius-sm);
+  transition: background-color var(--ap-ease);
+}
+
+.ap-history-item:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.ap-history-item--active {
+  background-color: var(--ap-dark-gray);
+}
+
+.ap-history-item__select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ap-history-item__title {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ap-light-gray);
+}
+
+.ap-history-item--active .ap-history-item__title {
+  color: var(--ap-white);
+  font-weight: 500;
+}
+
+.ap-history-item__time {
+  font-size: 10px;
+  color: var(--ap-medium-gray);
+}
+
+.ap-history-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--ap-ease);
+}
+
+.ap-history-item:hover .ap-history-item__actions,
+.ap-history-item:focus-within .ap-history-item__actions,
+.ap-history-item--active .ap-history-item__actions {
+  opacity: 1;
+}
+
+.ap-history-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: var(--ap-radius-sm);
+  background: transparent;
+  color: var(--ap-medium-gray);
+  cursor: pointer;
+}
+
+.ap-history-action-btn:hover {
+  color: var(--ap-white);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ap-history-action-btn--confirm {
+  color: var(--ap-white);
+}
+
+.ap-history-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.ap-history-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--ap-white);
+  background-color: var(--ap-black);
+  border: 1px solid var(--ap-border-subtle);
+  border-radius: var(--ap-radius-sm);
+}
+
+.ap-conversations-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--ap-space-5);
+  min-height: 0;
+}
+
+.ap-conversations-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+}
+
+.ap-conv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ap-space-2);
+  padding: 8px 10px;
+  border: 1px solid var(--ap-border-subtle);
+  border-radius: var(--ap-radius-sm);
+  background-color: var(--ap-deep);
+}
+
+.ap-conv-row--active {
+  border-color: var(--ap-medium-gray);
+  background-color: var(--ap-dark-gray);
+}
+
+.ap-conv-row__select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ap-conv-row__title {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ap-white);
+}
+
+.ap-conv-row__time {
+  font-size: 11px;
+  color: var(--ap-medium-gray);
+}
+
+.ap-conv-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ===== Memory Management UI ===== */
+.ap-settings-group__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ap-space-3);
+  margin-bottom: var(--ap-space-2);
+}
+
+.ap-memory-row {
+  gap: var(--ap-space-3);
+}
+
+.ap-memory-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ap-memory-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

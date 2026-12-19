@@ -2,13 +2,31 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   GRAVO_IPC_CHANNELS,
   GRAVO_VOICE_EVENT_CHANNELS,
+  type ArchiveConversationRequest,
+  type CreateConversationRequest,
   type CreateTaskRequest,
+  type DeleteConversationRequest,
+  type GetConversationMessagesRequest,
+  type GetConversationRequest,
   type GravoBridgeApi,
+  type ListConversationsRequest,
+  type RenameConversationRequest,
   type SaveDraftRequest,
   type SendPromptRequest,
   type UpdateConfigRequest,
   type VoiceTurnCompletedEvent
 } from '../shared/ipc'
+import type {
+  ApproveMemoryCandidateRequest,
+  ApproveMemoryCandidatesBatchRequest,
+  DeleteMemoryItemRequest,
+  ExtractConversationMemoryRequest,
+  ListMemoryCandidatesRequest,
+  ListMemoryItemsRequest,
+  RejectMemoryCandidateRequest,
+  UpdateMemoryItemRequest,
+  UpdateMemorySettingsRequest
+} from '../shared/memory'
 import type { SpeechProviderConsentSettings } from '../shared/speechProviders'
 import type { TranscriptCorrectionSettings } from '../shared/transcriptCorrection'
 import {
@@ -86,7 +104,21 @@ const gravoApi: GravoBridgeApi = {
       ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_SAVE_DRAFT, req),
     clearDrafts: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_CLEAR_DRAFTS),
     sendPrompt: (req: SendPromptRequest) =>
-      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT, req)
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT, req),
+    create: (req?: CreateConversationRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_CREATE, req),
+    list: (req?: ListConversationsRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_LIST, req),
+    get: (req: GetConversationRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_GET, req),
+    getMessages: (req: GetConversationMessagesRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_GET_MESSAGES, req),
+    rename: (req: RenameConversationRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_RENAME, req),
+    archive: (req: ArchiveConversationRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_ARCHIVE, req),
+    delete: (req: DeleteConversationRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.CONVERSATIONS_DELETE, req)
   },
   tasks: {
     getStatus: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TASKS_GET_STATUS),
@@ -291,6 +323,35 @@ const gravoApi: GravoBridgeApi = {
     getStatus: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_GET_STATUS),
     updateSettings: (patch: Partial<TranscriptCorrectionSettings>) =>
       ipcRenderer.invoke(GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS, patch)
+  },
+  memory: {
+    getSnapshot: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_GET_SNAPSHOT),
+    updateSettings: (patch: UpdateMemorySettingsRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_UPDATE_SETTINGS, patch),
+    listApproved: (req?: ListMemoryItemsRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_LIST_APPROVED, req),
+    listCandidates: (req?: ListMemoryCandidatesRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_LIST_CANDIDATES, req),
+    approveCandidate: (req: ApproveMemoryCandidateRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_APPROVE_CANDIDATE, req),
+    approveBatch: (req: ApproveMemoryCandidatesBatchRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_APPROVE_BATCH, req),
+    rejectCandidate: (req: RejectMemoryCandidateRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_REJECT_CANDIDATE, req),
+    updateItem: (req: UpdateMemoryItemRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_UPDATE_ITEM, req),
+    deleteItem: (req: DeleteMemoryItemRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_DELETE_ITEM, req),
+    clearApproved: () => ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_CLEAR_APPROVED),
+    extractConversation: (req: ExtractConversationMemoryRequest) =>
+      ipcRenderer.invoke(GRAVO_IPC_CHANNELS.MEMORY_EXTRACT_CONVERSATION, req),
+    onUpdated: (listener: (event: { reason: string }) => void): (() => void) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, data: { reason: string }): void => {
+        listener(data)
+      }
+      ipcRenderer.on(GRAVO_VOICE_EVENT_CHANNELS.MEMORY_UPDATED, wrapped)
+      return () => ipcRenderer.removeListener(GRAVO_VOICE_EVENT_CHANNELS.MEMORY_UPDATED, wrapped)
+    }
   }
 }
 

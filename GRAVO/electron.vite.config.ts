@@ -12,7 +12,7 @@ export default defineConfig({
           voiceWorker: resolve('src/main/voice/voiceWorker.ts'),
           ttsWorker: resolve('src/main/voice/ttsWorker.ts')
         },
-        external: ['sherpa-onnx-node']
+        external: ['sherpa-onnx-node', 'node:sqlite']
       }
     }
   },

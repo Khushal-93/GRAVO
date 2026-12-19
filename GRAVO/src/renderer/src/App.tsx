@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
-import type { SystemStatus, TaskRuntimeStatus } from '../../shared/ipc'
+import type {
+  MemoryRuntimeSnapshot,
+  PersistedMemoryCandidate,
+  PersistedMemoryItem,
+  UpdateMemorySettingsRequest
+} from '../../shared/memory'
+import type {
+  PersistedConversation,
+  PersistedMessage,
+  SystemStatus,
+  TaskRuntimeStatus
+} from '../../shared/ipc'
 import type {
   SpeechProviderConsentSettings,
   SpeechProvidersSnapshot
@@ -42,6 +53,12 @@ import {
   createTtsPlaybackController,
   type TtsPlaybackController
 } from './voice/ttsPlaybackController'
+import {
+  mapPersistedMessagesToTurns,
+  removeConversationFromList,
+  shouldCreateNewConversation,
+  upsertConversationInList
+} from './voice/conversationHistoryModel'
 
 function mapVoiceToVisualState(
   voiceState: VoiceSessionState,
@@ -67,6 +84,20 @@ function App(): JSX.Element {
   const [activeSection, setActiveSection] = useState<NavSection>('home')
   const [preferences, setPreferences] = useState<UiPreferences>(DEFAULT_PREFERENCES)
   const [drafts, setDrafts] = useState<LocalCommandDraft[]>([])
+  const [conversations, setConversations] = useState<PersistedConversation[]>([])
+  const [conversationsHasMore, setConversationsHasMore] = useState(false)
+  const [includeArchived, setIncludeArchived] = useState(false)
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false)
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
+  const [activeMessages, setActiveMessages] = useState<PersistedMessage[]>([])
+  const [messagesHasMore, setMessagesHasMore] = useState(false)
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false)
+  const [memorySnapshot, setMemorySnapshot] = useState<MemoryRuntimeSnapshot | null>(null)
+  const [approvedMemories, setApprovedMemories] = useState<PersistedMemoryItem[]>([])
+  const [pendingCandidates, setPendingCandidates] = useState<PersistedMemoryCandidate[]>([])
+  const [memoryCategoryFilter, setMemoryCategoryFilter] = useState<string>('all')
+  const [memorySearchQuery, setMemorySearchQuery] = useState<string>('')
+  const [isLoadingMemory, setIsLoadingMemory] = useState(false)
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null)
   const [isSubmittingPrompt, setIsSubmittingPrompt] = useState(false)
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null)
@@ -99,6 +130,11 @@ function App(): JSX.Element {
   const speechProvidersRef = useRef<SpeechProvidersSnapshot | null>(null)
   const activeTurnSeqRef = useRef(0)
   const bargeInTransitionTurnSeqRef = useRef<number | null>(null)
+  const activeConversationIdRef = useRef<string | null>(null)
+  const includeArchivedRef = useRef(false)
+  const memoryCategoryRef = useRef('all')
+  const memorySearchRef = useRef('')
+  const messageLoadSeqRef = useRef(0)
   const captureControllerRef = useRef<AudioCaptureController | null>(null)
   const ttsPlaybackRef = useRef<TtsPlaybackController | null>(null)
   const selectedDeviceIdRef = useRef<string>('default')
@@ -166,19 +202,83 @@ function App(): JSX.Element {
     return devices
   }, [])
 
+  const refreshMemoryState = useCallback(
+    async (categoryOverride?: string, searchOverride?: string): Promise<void> => {
+      const cat = categoryOverride ?? memoryCategoryRef.current
+      const q = searchOverride ?? memorySearchRef.current
+      setIsLoadingMemory(true)
+      const [snapRes, approvedRes, pendingRes] = await Promise.all([
+        gravoClient.getMemorySnapshot(),
+        gravoClient.listApprovedMemories({
+          ...(cat !== 'all' ? { category: cat } : {}),
+          ...(q.trim() ? { search: q.trim() } : {}),
+          limit: 100,
+          offset: 0
+        }),
+        gravoClient.listMemoryCandidates({ status: 'pending', limit: 50, offset: 0 })
+      ])
+      setIsLoadingMemory(false)
+      if (snapRes.ok) setMemorySnapshot(snapRes.data)
+      if (approvedRes.ok) setApprovedMemories([...approvedRes.data.items])
+      if (pendingRes.ok) setPendingCandidates([...pendingRes.data.items])
+    },
+    []
+  )
+
+  const refreshConversationList = useCallback(async (withArchived?: boolean): Promise<void> => {
+    const showArchived = withArchived ?? includeArchivedRef.current
+    const res = await gravoClient.listConversations({
+      includeArchived: showArchived,
+      limit: 30,
+      offset: 0
+    })
+    if (res.ok) {
+      setConversations([...res.data.items])
+      setConversationsHasMore(res.data.hasMore)
+    }
+  }, [])
+
+  const loadConversationMessages = useCallback(async (conversationId: string): Promise<void> => {
+    const seq = ++messageLoadSeqRef.current
+    setIsLoadingMessages(true)
+    const res = await gravoClient.getConversationMessages({
+      conversationId,
+      limit: 50,
+      offset: 0
+    })
+    if (seq !== messageLoadSeqRef.current) {
+      return
+    }
+    setIsLoadingMessages(false)
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    setActiveMessages([...res.data.items])
+    setMessagesHasMore(res.data.hasMore)
+    setDrafts(mapPersistedMessagesToTurns(res.data.items))
+    setBackendError(null)
+  }, [])
+
   const loadBackendState = useCallback(async (): Promise<void> => {
     setBackendLoadState('loading')
-    const [statusRes, configRes, draftsRes, taskRes, voiceRes, ttsRes, speechProvRes, corrRes] =
+    setIsLoadingHistory(true)
+    const [statusRes, configRes, convRes, taskRes, voiceRes, ttsRes, speechProvRes, corrRes] =
       await Promise.all([
         gravoClient.getSystemStatus(),
         gravoClient.getConfig(),
-        gravoClient.listDrafts(),
+        gravoClient.listConversations({
+          includeArchived: includeArchivedRef.current,
+          limit: 30,
+          offset: 0
+        }),
         gravoClient.getTaskStatus(),
         gravoClient.getVoiceStatus(),
         gravoClient.getTtsStatus(),
         gravoClient.getSpeechProvidersSnapshot(),
         gravoClient.getTranscriptCorrectionStatus()
       ])
+    setIsLoadingHistory(false)
 
     if (!statusRes.ok) {
       setBackendLoadState('error')
@@ -193,8 +293,9 @@ function App(): JSX.Element {
     if (configRes.ok) {
       setPreferences(configRes.data)
     }
-    if (draftsRes.ok) {
-      setDrafts([...draftsRes.data])
+    if (convRes.ok) {
+      setConversations([...convRes.data.items])
+      setConversationsHasMore(convRes.data.hasMore)
     }
     if (taskRes.ok) {
       setTaskStatus(taskRes.data)
@@ -215,8 +316,8 @@ function App(): JSX.Element {
     if (corrRes.ok) {
       setTranscriptCorrectionStatus(corrRes.data)
     }
-    await refreshAudioDevices()
-  }, [refreshAudioDevices])
+    await Promise.all([refreshAudioDevices(), refreshMemoryState()])
+  }, [refreshAudioDevices, refreshMemoryState])
 
   useEffect(() => {
     const controller = createAudioCaptureController({
@@ -520,20 +621,28 @@ function App(): JSX.Element {
         void controller.stopCapture()
       }
 
-      void Promise.all([gravoClient.listDrafts(), gravoClient.getSystemStatus()]).then(
-        ([draftsRes, statusRes]) => {
-          if (turnSeq !== activeTurnSeqRef.current) {
-            return
-          }
-          setPendingPrompt(null)
-          if (draftsRes.ok) {
-            setDrafts([...draftsRes.data])
-          }
-          if (statusRes.ok) {
-            setSystemStatus(statusRes.data)
-          }
+      const cid = event.response?.conversationId
+      if (cid) {
+        activeConversationIdRef.current = cid
+        setActiveConversationId(cid)
+      }
+      void Promise.all([
+        cid ? loadConversationMessages(cid) : Promise.resolve(),
+        refreshConversationList(),
+        gravoClient.getSystemStatus()
+      ]).then(([, , statusRes]) => {
+        if (turnSeq !== activeTurnSeqRef.current) {
+          return
         }
-      )
+        setPendingPrompt(null)
+        if (statusRes.ok) {
+          setSystemStatus(statusRes.data)
+        }
+      })
+    })
+
+    const offMemoryUpdated = gravoClient.onMemoryUpdated(() => {
+      void refreshMemoryState()
     })
 
     const initId = window.setTimeout(() => {
@@ -547,12 +656,23 @@ function App(): JSX.Element {
       offVad()
       offTranscript()
       offTurnCompleted()
+      offMemoryUpdated()
       controller.dispose()
       captureControllerRef.current = null
       ttsPlayback.dispose()
       ttsPlaybackRef.current = null
     }
-  }, [loadBackendState])
+  }, [loadBackendState, loadConversationMessages, refreshConversationList, refreshMemoryState])
+
+  const handleSelectSection = useCallback(
+    (section: NavSection): void => {
+      setActiveSection(section)
+      if (section === 'memory') {
+        void refreshMemoryState()
+      }
+    },
+    [refreshMemoryState]
+  )
 
   const handleStopVoice = useCallback(async (): Promise<void> => {
     const sid = activeVoiceSessionIdRef.current
@@ -720,7 +840,8 @@ function App(): JSX.Element {
     setBackendError(null)
 
     try {
-      const promptRes = await gravoClient.sendPrompt(text)
+      const targetCid = activeConversationIdRef.current ?? undefined
+      const promptRes = await gravoClient.sendPrompt(text, targetCid)
       if (submitSeq !== activeTurnSeqRef.current) {
         return { ok: true }
       }
@@ -732,17 +853,22 @@ function App(): JSX.Element {
       }
 
       if (isEligibleAssistantSpeechText(promptRes.data.replyText)) {
-        // Start local TTS synthesis immediately rather than blocking on drafts/status IPCs.
+        // Start local TTS synthesis immediately rather than blocking on history/status IPCs.
         void ttsPlaybackRef.current?.speakResponse(promptRes.data.replyText)
       }
 
-      const [draftsRes, statusRes] = await Promise.all([
-        gravoClient.listDrafts(),
-        gravoClient.getSystemStatus()
-      ])
-      if (draftsRes.ok) {
-        setDrafts([...draftsRes.data])
+      const persistedCid = promptRes.data.conversationId ?? targetCid
+      if (persistedCid) {
+        activeConversationIdRef.current = persistedCid
+        setActiveConversationId(persistedCid)
       }
+
+      const [, , statusRes] = await Promise.all([
+        persistedCid ? loadConversationMessages(persistedCid) : Promise.resolve(),
+        refreshConversationList(),
+        gravoClient.getSystemStatus(),
+        refreshMemoryState()
+      ])
       if (statusRes.ok) {
         setSystemStatus(statusRes.data)
       }
@@ -754,12 +880,226 @@ function App(): JSX.Element {
     }
   }
 
-  const handleClearDrafts = async (): Promise<void> => {
-    const res = await gravoClient.clearDrafts()
-    if (res.ok) {
-      setDrafts([])
-    } else {
+  const handleNewConversation = async (): Promise<void> => {
+    messageLoadSeqRef.current += 1
+    setIsLoadingMessages(false)
+    setPendingPrompt(null)
+    setBackendError(null)
+    if (!shouldCreateNewConversation(activeConversationIdRef.current, activeMessages.length)) {
+      return
+    }
+    const res = await gravoClient.createConversation({ title: 'New Conversation' })
+    if (!res.ok) {
       setBackendError(res.error.message)
+      return
+    }
+    activeConversationIdRef.current = res.data.id
+    setActiveConversationId(res.data.id)
+    setActiveMessages([])
+    setMessagesHasMore(false)
+    setDrafts([])
+    setConversations((prev) => upsertConversationInList(prev, res.data, includeArchivedRef.current))
+    if (activeSection !== 'home' && activeSection !== 'conversations') {
+      setActiveSection('home')
+    }
+  }
+
+  const handleSelectConversation = async (conversationId: string): Promise<void> => {
+    activeConversationIdRef.current = conversationId
+    setActiveConversationId(conversationId)
+    setActiveMessages([])
+    setMessagesHasMore(false)
+    setDrafts([])
+    if (activeSection !== 'home' && activeSection !== 'conversations') {
+      setActiveSection('home')
+    }
+    await loadConversationMessages(conversationId)
+  }
+
+  const handleRenameConversation = async (
+    conversationId: string,
+    title: string
+  ): Promise<boolean> => {
+    const res = await gravoClient.renameConversation({ conversationId, title })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return false
+    }
+    setConversations((prev) => upsertConversationInList(prev, res.data, includeArchivedRef.current))
+    return true
+  }
+
+  const handleArchiveConversation = async (
+    conversationId: string,
+    archived: boolean
+  ): Promise<void> => {
+    const res = await gravoClient.archiveConversation({ conversationId, archived })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    setConversations((prev) => upsertConversationInList(prev, res.data, includeArchivedRef.current))
+    if (
+      conversationId === activeConversationIdRef.current &&
+      archived &&
+      !includeArchivedRef.current
+    ) {
+      activeConversationIdRef.current = null
+      setActiveConversationId(null)
+      setActiveMessages([])
+      setMessagesHasMore(false)
+      setDrafts([])
+    }
+  }
+
+  const handleDeleteConversation = async (conversationId: string): Promise<void> => {
+    const res = await gravoClient.deleteConversation({ conversationId })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    if (res.data.deleted) {
+      setConversations((prev) => removeConversationFromList(prev, conversationId))
+      if (conversationId === activeConversationIdRef.current) {
+        messageLoadSeqRef.current += 1
+        activeConversationIdRef.current = null
+        setActiveConversationId(null)
+        setActiveMessages([])
+        setMessagesHasMore(false)
+        setDrafts([])
+      }
+    }
+  }
+
+  const handleToggleIncludeArchived = async (next: boolean): Promise<void> => {
+    includeArchivedRef.current = next
+    setIncludeArchived(next)
+    await refreshConversationList(next)
+  }
+
+  const handleMemorySearchChange = async (q: string): Promise<void> => {
+    memorySearchRef.current = q
+    setMemorySearchQuery(q)
+    await refreshMemoryState(memoryCategoryRef.current, q)
+  }
+
+  const handleMemoryCategoryChange = async (cat: string): Promise<void> => {
+    memoryCategoryRef.current = cat
+    setMemoryCategoryFilter(cat)
+    await refreshMemoryState(cat, memorySearchRef.current)
+  }
+
+  const handleApproveMemoryCandidate = async (
+    candidateId: string,
+    editedContent?: string,
+    category?: string
+  ): Promise<void> => {
+    const res = await gravoClient.approveMemoryCandidate({
+      candidateId,
+      ...(editedContent !== undefined ? { editedContent } : {}),
+      ...(category !== undefined ? { category } : {})
+    })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleApproveMemoryBatch = async (candidateIds: readonly string[]): Promise<void> => {
+    if (candidateIds.length === 0) return
+    const res = await gravoClient.approveMemoryCandidatesBatch({
+      candidateIds: [...candidateIds]
+    })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleRejectMemoryCandidate = async (candidateId: string): Promise<void> => {
+    const res = await gravoClient.rejectMemoryCandidate({ candidateId })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleUpdateMemoryItem = async (
+    id: string,
+    content: string,
+    category?: string
+  ): Promise<void> => {
+    const res = await gravoClient.updateMemoryItem({
+      id,
+      content,
+      ...(category ? { category } : {})
+    })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleDeleteMemoryItem = async (id: string): Promise<void> => {
+    const res = await gravoClient.deleteMemoryItem({ id })
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleClearApprovedMemories = async (): Promise<void> => {
+    const res = await gravoClient.clearApprovedMemories()
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleUpdateMemorySettings = async (patch: UpdateMemorySettingsRequest): Promise<void> => {
+    const res = await gravoClient.updateMemorySettings(patch)
+    if (!res.ok) {
+      setBackendError(res.error.message)
+      return
+    }
+    await refreshMemoryState()
+  }
+
+  const handleLoadMoreConversations = async (): Promise<void> => {
+    const res = await gravoClient.listConversations({
+      includeArchived: includeArchivedRef.current,
+      limit: 30,
+      offset: conversations.length
+    })
+    if (res.ok) {
+      setConversations((prev) => [...prev, ...res.data.items])
+      setConversationsHasMore(res.data.hasMore)
+    }
+  }
+
+  const handleLoadMoreMessages = async (): Promise<void> => {
+    const cid = activeConversationIdRef.current
+    if (!cid) return
+    const seq = messageLoadSeqRef.current
+    const res = await gravoClient.getConversationMessages({
+      conversationId: cid,
+      limit: 50,
+      offset: activeMessages.length
+    })
+    if (seq !== messageLoadSeqRef.current || cid !== activeConversationIdRef.current) {
+      return
+    }
+    if (res.ok) {
+      const merged = [...activeMessages, ...res.data.items]
+      setActiveMessages(merged)
+      setMessagesHasMore(res.data.hasMore)
+      setDrafts(mapPersistedMessagesToTurns(merged))
     }
   }
 
@@ -793,10 +1133,18 @@ function App(): JSX.Element {
           <Sidebar
             activeSection={activeSection}
             collapsed={preferences.compactSidebar}
-            onSelectSection={setActiveSection}
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            isLoadingHistory={isLoadingHistory}
+            onSelectSection={handleSelectSection}
             onToggleCollapse={() =>
               void handleUpdatePreferences({ compactSidebar: !preferences.compactSidebar })
             }
+            onNewConversation={handleNewConversation}
+            onSelectConversation={handleSelectConversation}
+            onRenameConversation={handleRenameConversation}
+            onArchiveConversation={handleArchiveConversation}
+            onDeleteConversation={handleDeleteConversation}
           />
 
           <main className="ap-main">
@@ -812,26 +1160,64 @@ function App(): JSX.Element {
                 isSubmittingPrompt={isSubmittingPrompt || voiceState === 'processing'}
                 pendingPrompt={pendingPrompt}
                 drafts={drafts}
+                isLoadingMessages={isLoadingMessages}
                 backendError={backendError}
-                onClearHistory={handleClearDrafts}
+                onNewConversation={handleNewConversation}
                 onSubmitCommand={handleSubmitCommand}
                 onToggleVoice={handleToggleVoice}
                 onStopVoice={handleStopVoice}
                 onStopTts={handleStopTts}
-                onNavigate={setActiveSection}
+                onNavigate={handleSelectSection}
               />
             )}
 
             {activeSection === 'conversations' && (
               <ConversationsView
                 drafts={drafts}
-                onClearDrafts={handleClearDrafts}
+                conversations={conversations}
+                activeConversationId={activeConversationId}
+                includeArchived={includeArchived}
+                isLoadingHistory={isLoadingHistory}
+                isLoadingMessages={isLoadingMessages}
+                conversationsHasMore={conversationsHasMore}
+                messagesHasMore={messagesHasMore}
+                onNewConversation={handleNewConversation}
+                onSelectConversation={handleSelectConversation}
+                onRenameConversation={handleRenameConversation}
+                onArchiveConversation={handleArchiveConversation}
+                onDeleteConversation={handleDeleteConversation}
+                onToggleIncludeArchived={handleToggleIncludeArchived}
+                onLoadMoreConversations={handleLoadMoreConversations}
+                onLoadMoreMessages={handleLoadMoreMessages}
                 onBackHome={() => setActiveSection('home')}
               />
             )}
 
             {activeSection === 'tasks' && <TasksView taskStatus={taskStatus} />}
-            {activeSection === 'memory' && <MemoryView />}
+            {activeSection === 'memory' && (
+              <MemoryView
+                snapshot={memorySnapshot}
+                approvedMemories={approvedMemories}
+                pendingCandidates={pendingCandidates}
+                categoryFilter={memoryCategoryFilter}
+                searchQuery={memorySearchQuery}
+                isLoading={isLoadingMemory}
+                onRefresh={() => refreshMemoryState()}
+                onSearchChange={handleMemorySearchChange}
+                onCategoryChange={handleMemoryCategoryChange}
+                onApproveCandidate={handleApproveMemoryCandidate}
+                onApproveBatch={handleApproveMemoryBatch}
+                onRejectCandidate={handleRejectMemoryCandidate}
+                onUpdateMemory={handleUpdateMemoryItem}
+                onDeleteMemory={handleDeleteMemoryItem}
+                onClearApproved={handleClearApprovedMemories}
+                onUpdateSettings={handleUpdateMemorySettings}
+                onViewSourceConversation={async (cid) => {
+                  setActiveSection('conversations')
+                  await handleSelectConversation(cid)
+                }}
+              />
+            )}
 
             {activeSection === 'settings' && (
               <SettingsView
@@ -852,7 +1238,7 @@ function App(): JSX.Element {
                 onUpdateTtsSettings={handleUpdateTtsSettings}
                 onUpdateSpeechProviderSettings={handleUpdateSpeechProviderSettings}
                 onUpdateTranscriptCorrectionSettings={handleUpdateTranscriptCorrectionSettings}
-                onNavigate={setActiveSection}
+                onNavigate={handleSelectSection}
               />
             )}
           </main>

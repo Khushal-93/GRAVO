@@ -10,8 +10,15 @@ import { MOSS_DEFAULT_MODEL } from './mossProvider'
 import { OLLAMA_FALLBACK_MODEL, type OllamaProvider } from './ollamaProvider'
 import type { AiProvider, ProviderManagerOutcome } from './types'
 
+export interface GenerateResponseOptions {
+  memoryContext?: string
+}
+
 export interface ProviderManager {
-  generateResponse(prompt: string): Promise<ProviderManagerOutcome>
+  generateResponse(
+    prompt: string,
+    options?: GenerateResponseOptions
+  ): Promise<ProviderManagerOutcome>
   getRegistryStatus(): ProviderRegistryStatus
 }
 
@@ -86,9 +93,15 @@ export function createProviderManager(deps: {
   return {
     getRegistryStatus,
 
-    async generateResponse(prompt: string): Promise<ProviderManagerOutcome> {
+    async generateResponse(
+      prompt: string,
+      options?: GenerateResponseOptions
+    ): Promise<ProviderManagerOutcome> {
+      const effectiveSystemPrompt = options?.memoryContext
+        ? `${systemPrompt}\n\n${options.memoryContext}`
+        : systemPrompt
       logger.info('providers', 'Routing prompt to primary provider', { provider: 'moss' })
-      const mossResult = await mossProvider.generateResponse(prompt, systemPrompt)
+      const mossResult = await mossProvider.generateResponse(prompt, effectiveSystemPrompt)
 
       if (mossResult.ok) {
         mossLastState = 'connected'
@@ -132,7 +145,7 @@ export function createProviderManager(deps: {
         status: mossResult.status
       })
 
-      const ollamaResult = await ollamaProvider.generateResponse(prompt, systemPrompt)
+      const ollamaResult = await ollamaProvider.generateResponse(prompt, effectiveSystemPrompt)
       if (ollamaResult.ok) {
         ollamaLastState = 'connected'
         lastActiveProvider = 'ollama'

@@ -1,3 +1,18 @@
+import type {
+  ApproveMemoryCandidateRequest,
+  ApproveMemoryCandidatesBatchRequest,
+  DeleteMemoryItemRequest,
+  ExtractConversationMemoryRequest,
+  ListMemoryCandidatesRequest,
+  ListMemoryItemsRequest,
+  MemoryRuntimeSnapshot,
+  MemorySettings,
+  PersistedMemoryCandidate,
+  PersistedMemoryItem,
+  RejectMemoryCandidateRequest,
+  UpdateMemoryItemRequest,
+  UpdateMemorySettingsRequest
+} from './memory'
 import type { SpeechProviderConsentSettings, SpeechProvidersSnapshot } from './speechProviders'
 import type {
   TranscriptCorrectionRuntimeStatus,
@@ -42,6 +57,13 @@ export const GRAVO_IPC_CHANNELS = {
   CONVERSATIONS_SAVE_DRAFT: 'gravo:conversations:save-draft',
   CONVERSATIONS_CLEAR_DRAFTS: 'gravo:conversations:clear-drafts',
   CONVERSATIONS_SEND_PROMPT: 'gravo:conversations:send-prompt',
+  CONVERSATIONS_CREATE: 'gravo:conversations:create',
+  CONVERSATIONS_LIST: 'gravo:conversations:list',
+  CONVERSATIONS_GET: 'gravo:conversations:get',
+  CONVERSATIONS_GET_MESSAGES: 'gravo:conversations:get-messages',
+  CONVERSATIONS_RENAME: 'gravo:conversations:rename',
+  CONVERSATIONS_ARCHIVE: 'gravo:conversations:archive',
+  CONVERSATIONS_DELETE: 'gravo:conversations:delete',
   TASKS_GET_STATUS: 'gravo:tasks:get-status',
   TASKS_CREATE: 'gravo:tasks:create',
   CONFIG_GET: 'gravo:config:get',
@@ -60,7 +82,18 @@ export const GRAVO_IPC_CHANNELS = {
   SPEECH_PROVIDERS_GET_STATUS: 'gravo:speech:providers-get-status',
   SPEECH_PROVIDERS_UPDATE_SETTINGS: 'gravo:speech:providers-update-settings',
   TRANSCRIPT_CORRECTION_GET_STATUS: 'gravo:voice:correction-get-status',
-  TRANSCRIPT_CORRECTION_UPDATE_SETTINGS: 'gravo:voice:correction-update-settings'
+  TRANSCRIPT_CORRECTION_UPDATE_SETTINGS: 'gravo:voice:correction-update-settings',
+  MEMORY_GET_SNAPSHOT: 'gravo:memory:get-snapshot',
+  MEMORY_UPDATE_SETTINGS: 'gravo:memory:update-settings',
+  MEMORY_LIST_APPROVED: 'gravo:memory:list-approved',
+  MEMORY_LIST_CANDIDATES: 'gravo:memory:list-candidates',
+  MEMORY_APPROVE_CANDIDATE: 'gravo:memory:approve-candidate',
+  MEMORY_APPROVE_BATCH: 'gravo:memory:approve-batch',
+  MEMORY_REJECT_CANDIDATE: 'gravo:memory:reject-candidate',
+  MEMORY_UPDATE_ITEM: 'gravo:memory:update-item',
+  MEMORY_DELETE_ITEM: 'gravo:memory:delete-item',
+  MEMORY_CLEAR_APPROVED: 'gravo:memory:clear-approved',
+  MEMORY_EXTRACT_CONVERSATION: 'gravo:memory:extract-conversation'
 } as const
 
 export const GRAVO_VOICE_EVENT_CHANNELS = {
@@ -71,7 +104,8 @@ export const GRAVO_VOICE_EVENT_CHANNELS = {
   TURN_COMPLETED: 'gravo:voice:turn-completed',
   TTS_STATE_CHANGED: 'gravo:tts:state-changed',
   TTS_AUDIO_CHUNK: 'gravo:tts:audio-chunk',
-  TTS_STREAM_COMPLETED: 'gravo:tts:stream-completed'
+  TTS_STREAM_COMPLETED: 'gravo:tts:stream-completed',
+  MEMORY_UPDATED: 'gravo:memory:updated'
 } as const
 
 export type GravoIpcChannel = (typeof GRAVO_IPC_CHANNELS)[keyof typeof GRAVO_IPC_CHANNELS]
@@ -150,10 +184,12 @@ export interface SaveDraftRequest {
 
 export interface SendPromptRequest {
   prompt: string
+  conversationId?: string
 }
 
 export interface SendPromptResponse {
   id: string
+  conversationId?: string
   prompt: string
   replyText: string
   providerId: AiProviderId
@@ -161,7 +197,69 @@ export interface SendPromptResponse {
   model: string
   fallbackUsed: boolean
   fallbackReason?: string
+  persisted?: boolean
   createdAt: string
+}
+
+export type PersistedMessageRole = 'user' | 'assistant' | 'system' | 'tool'
+
+export interface PersistedConversation {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
+export interface PersistedMessage {
+  id: string
+  conversationId: string
+  role: PersistedMessageRole
+  content: string
+  createdAt: string
+  sequenceNumber: number
+}
+
+export interface PaginatedItems<T> {
+  items: readonly T[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export interface CreateConversationRequest {
+  title?: string
+}
+
+export interface ListConversationsRequest {
+  includeArchived?: boolean
+  limit?: number
+  offset?: number
+}
+
+export interface GetConversationRequest {
+  conversationId: string
+}
+
+export interface GetConversationMessagesRequest {
+  conversationId: string
+  limit?: number
+  offset?: number
+}
+
+export interface RenameConversationRequest {
+  conversationId: string
+  title: string
+}
+
+export interface ArchiveConversationRequest {
+  conversationId: string
+  archived?: boolean
+}
+
+export interface DeleteConversationRequest {
+  conversationId: string
 }
 
 export interface TaskRuntimeStatus {
@@ -197,6 +295,17 @@ export interface GravoBridgeApi {
     saveDraft: (req: SaveDraftRequest) => Promise<IpcResult<ConversationDraftRecord>>
     clearDrafts: () => Promise<IpcResult<{ clearedCount: number }>>
     sendPrompt: (req: SendPromptRequest) => Promise<IpcResult<SendPromptResponse>>
+    create: (req?: CreateConversationRequest) => Promise<IpcResult<PersistedConversation>>
+    list: (
+      req?: ListConversationsRequest
+    ) => Promise<IpcResult<PaginatedItems<PersistedConversation>>>
+    get: (req: GetConversationRequest) => Promise<IpcResult<PersistedConversation>>
+    getMessages: (
+      req: GetConversationMessagesRequest
+    ) => Promise<IpcResult<PaginatedItems<PersistedMessage>>>
+    rename: (req: RenameConversationRequest) => Promise<IpcResult<PersistedConversation>>
+    archive: (req: ArchiveConversationRequest) => Promise<IpcResult<PersistedConversation>>
+    delete: (req: DeleteConversationRequest) => Promise<IpcResult<{ deleted: boolean }>>
   }
   tasks: {
     getStatus: () => Promise<IpcResult<TaskRuntimeStatus>>
@@ -253,5 +362,34 @@ export interface GravoBridgeApi {
     updateSettings: (
       patch: Partial<TranscriptCorrectionSettings>
     ) => Promise<IpcResult<TranscriptCorrectionRuntimeStatus>>
+  }
+  memory: {
+    getSnapshot: () => Promise<IpcResult<MemoryRuntimeSnapshot>>
+    updateSettings: (patch: UpdateMemorySettingsRequest) => Promise<IpcResult<MemorySettings>>
+    listApproved: (
+      req?: ListMemoryItemsRequest
+    ) => Promise<IpcResult<PaginatedItems<PersistedMemoryItem>>>
+    listCandidates: (
+      req?: ListMemoryCandidatesRequest
+    ) => Promise<IpcResult<PaginatedItems<PersistedMemoryCandidate>>>
+    approveCandidate: (
+      req: ApproveMemoryCandidateRequest
+    ) => Promise<IpcResult<PersistedMemoryItem>>
+    approveBatch: (
+      req: ApproveMemoryCandidatesBatchRequest
+    ) => Promise<IpcResult<readonly PersistedMemoryItem[]>>
+    rejectCandidate: (
+      req: RejectMemoryCandidateRequest
+    ) => Promise<IpcResult<PersistedMemoryCandidate>>
+    updateItem: (req: UpdateMemoryItemRequest) => Promise<IpcResult<PersistedMemoryItem>>
+    deleteItem: (req: DeleteMemoryItemRequest) => Promise<IpcResult<{ deleted: boolean }>>
+    clearApproved: () => Promise<IpcResult<{ clearedCount: number }>>
+    extractConversation: (req: ExtractConversationMemoryRequest) => Promise<
+      IpcResult<{
+        status: 'completed' | 'deferred' | 'skipped' | 'failed'
+        createdCandidates: readonly PersistedMemoryCandidate[]
+      }>
+    >
+    onUpdated: (listener: (event: { reason: string }) => void) => () => void
   }
 }

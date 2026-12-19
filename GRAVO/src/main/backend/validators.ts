@@ -1,10 +1,34 @@
 import type {
+  ArchiveConversationRequest,
+  CreateConversationRequest,
   CreateTaskRequest,
+  DeleteConversationRequest,
+  GetConversationMessagesRequest,
+  GetConversationRequest,
   GravoConfig,
+  ListConversationsRequest,
+  RenameConversationRequest,
   SaveDraftRequest,
   SendPromptRequest,
   UpdateConfigRequest
 } from '../../shared/ipc'
+import {
+  INITIAL_MEMORY_CATEGORIES,
+  MEMORY_MAX_CONTENT_CHARS,
+  MEMORY_MAX_PER_PROMPT,
+  MEMORY_MAX_SEARCH_CHARS,
+  MEMORY_MIN_PER_PROMPT,
+  type ApproveMemoryCandidateRequest,
+  type ApproveMemoryCandidatesBatchRequest,
+  type DeleteMemoryItemRequest,
+  type ExtractConversationMemoryRequest,
+  type ListMemoryCandidatesRequest,
+  type ListMemoryItemsRequest,
+  type MemoryCandidateStatus,
+  type RejectMemoryCandidateRequest,
+  type UpdateMemoryItemRequest,
+  type UpdateMemorySettingsRequest
+} from '../../shared/memory'
 import type {
   SpeechProviderConsentSettings,
   SarvamLanguageCode,
@@ -113,12 +137,207 @@ export function validateSendPromptRequest(raw: unknown): ValidationResult<SendPr
     return { ok: false, message: 'Request payload must be a plain object.' }
   }
   const keys = Object.keys(raw)
-  if (keys.some((k) => k !== 'prompt')) {
+  if (keys.some((k) => k !== 'prompt' && k !== 'conversationId')) {
     return { ok: false, message: 'Unexpected fields in sendPrompt request.' }
   }
   const promptCheck = validateNonEmptyBoundedString(raw['prompt'], 'prompt')
   if (!promptCheck.ok) return promptCheck
+  if (raw['conversationId'] !== undefined) {
+    const idCheck = validateNonEmptyBoundedString(raw['conversationId'], 'conversationId', 128)
+    if (!idCheck.ok) return idCheck
+    return { ok: true, value: { prompt: promptCheck.value, conversationId: idCheck.value } }
+  }
   return { ok: true, value: { prompt: promptCheck.value } }
+}
+
+const MAX_CONVERSATION_TITLE_LENGTH = 160
+const MAX_CONVERSATION_ID_LENGTH = 128
+
+export function validateCreateConversationRequest(
+  raw: unknown
+): ValidationResult<CreateConversationRequest> {
+  if (raw === undefined) {
+    return { ok: true, value: {} }
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'title')) {
+    return { ok: false, message: 'Unexpected fields in createConversation request.' }
+  }
+  if (raw['title'] === undefined) {
+    return { ok: true, value: {} }
+  }
+  const titleCheck = validateNonEmptyBoundedString(
+    raw['title'],
+    'title',
+    MAX_CONVERSATION_TITLE_LENGTH
+  )
+  if (!titleCheck.ok) return titleCheck
+  return { ok: true, value: { title: titleCheck.value } }
+}
+
+export function validateListConversationsRequest(
+  raw: unknown
+): ValidationResult<ListConversationsRequest> {
+  if (raw === undefined) {
+    return { ok: true, value: {} }
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'includeArchived' && k !== 'limit' && k !== 'offset')) {
+    return { ok: false, message: 'Unexpected fields in listConversations request.' }
+  }
+  const result: ListConversationsRequest = {}
+  if (raw['includeArchived'] !== undefined) {
+    if (typeof raw['includeArchived'] !== 'boolean') {
+      return { ok: false, message: 'includeArchived must be a boolean.' }
+    }
+    result.includeArchived = raw['includeArchived']
+  }
+  if (raw['limit'] !== undefined) {
+    const limit = raw['limit']
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return { ok: false, message: 'limit must be an integer between 1 and 200.' }
+    }
+    result.limit = limit
+  }
+  if (raw['offset'] !== undefined) {
+    const offset = raw['offset']
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0 || offset > 100000) {
+      return { ok: false, message: 'offset must be an integer between 0 and 100000.' }
+    }
+    result.offset = offset
+  }
+  return { ok: true, value: result }
+}
+
+export function validateGetConversationRequest(
+  raw: unknown
+): ValidationResult<GetConversationRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId')) {
+    return { ok: false, message: 'Unexpected fields in getConversation request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(
+    raw['conversationId'],
+    'conversationId',
+    MAX_CONVERSATION_ID_LENGTH
+  )
+  if (!idCheck.ok) return idCheck
+  return { ok: true, value: { conversationId: idCheck.value } }
+}
+
+export function validateGetConversationMessagesRequest(
+  raw: unknown
+): ValidationResult<GetConversationMessagesRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId' && k !== 'limit' && k !== 'offset')) {
+    return { ok: false, message: 'Unexpected fields in getMessages request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(
+    raw['conversationId'],
+    'conversationId',
+    MAX_CONVERSATION_ID_LENGTH
+  )
+  if (!idCheck.ok) return idCheck
+  const result: GetConversationMessagesRequest = { conversationId: idCheck.value }
+  if (raw['limit'] !== undefined) {
+    const limit = raw['limit']
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return { ok: false, message: 'limit must be an integer between 1 and 200.' }
+    }
+    result.limit = limit
+  }
+  if (raw['offset'] !== undefined) {
+    const offset = raw['offset']
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0 || offset > 100000) {
+      return { ok: false, message: 'offset must be an integer between 0 and 100000.' }
+    }
+    result.offset = offset
+  }
+  return { ok: true, value: result }
+}
+
+export function validateRenameConversationRequest(
+  raw: unknown
+): ValidationResult<RenameConversationRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId' && k !== 'title')) {
+    return { ok: false, message: 'Unexpected fields in renameConversation request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(
+    raw['conversationId'],
+    'conversationId',
+    MAX_CONVERSATION_ID_LENGTH
+  )
+  if (!idCheck.ok) return idCheck
+  const titleCheck = validateNonEmptyBoundedString(
+    raw['title'],
+    'title',
+    MAX_CONVERSATION_TITLE_LENGTH
+  )
+  if (!titleCheck.ok) return titleCheck
+  return { ok: true, value: { conversationId: idCheck.value, title: titleCheck.value } }
+}
+
+export function validateArchiveConversationRequest(
+  raw: unknown
+): ValidationResult<ArchiveConversationRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId' && k !== 'archived')) {
+    return { ok: false, message: 'Unexpected fields in archiveConversation request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(
+    raw['conversationId'],
+    'conversationId',
+    MAX_CONVERSATION_ID_LENGTH
+  )
+  if (!idCheck.ok) return idCheck
+  if (raw['archived'] !== undefined && typeof raw['archived'] !== 'boolean') {
+    return { ok: false, message: 'archived must be a boolean.' }
+  }
+  return {
+    ok: true,
+    value: {
+      conversationId: idCheck.value,
+      ...(raw['archived'] !== undefined ? { archived: raw['archived'] } : {})
+    }
+  }
+}
+
+export function validateDeleteConversationRequest(
+  raw: unknown
+): ValidationResult<DeleteConversationRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Request payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId')) {
+    return { ok: false, message: 'Unexpected fields in deleteConversation request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(
+    raw['conversationId'],
+    'conversationId',
+    MAX_CONVERSATION_ID_LENGTH
+  )
+  if (!idCheck.ok) return idCheck
+  return { ok: true, value: { conversationId: idCheck.value } }
 }
 
 export function validateCreateTaskRequest(raw: unknown): ValidationResult<CreateTaskRequest> {
@@ -833,6 +1052,280 @@ export function validateUpdateSpeechProviderSettingsRequest(
   }
 
   return { ok: true, value: out }
+}
+
+const ALLOWED_MEMORY_CATEGORIES = new Set<string>(INITIAL_MEMORY_CATEGORIES)
+const ALLOWED_CANDIDATE_STATUSES = new Set<MemoryCandidateStatus>([
+  'pending',
+  'approved',
+  'rejected',
+  'deferred'
+])
+
+export function validateUpdateMemorySettingsRequest(
+  raw: unknown
+): ValidationResult<UpdateMemorySettingsRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Memory settings payload must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (
+    keys.some(
+      (k) => k !== 'extractionEnabled' && k !== 'retrievalEnabled' && k !== 'maxMemoriesPerPrompt'
+    )
+  ) {
+    return { ok: false, message: 'Unexpected fields in memory settings request.' }
+  }
+  const out: UpdateMemorySettingsRequest = {}
+  if (raw['extractionEnabled'] !== undefined) {
+    if (typeof raw['extractionEnabled'] !== 'boolean') {
+      return { ok: false, message: 'extractionEnabled must be a boolean.' }
+    }
+    out.extractionEnabled = raw['extractionEnabled']
+  }
+  if (raw['retrievalEnabled'] !== undefined) {
+    if (typeof raw['retrievalEnabled'] !== 'boolean') {
+      return { ok: false, message: 'retrievalEnabled must be a boolean.' }
+    }
+    out.retrievalEnabled = raw['retrievalEnabled']
+  }
+  if (raw['maxMemoriesPerPrompt'] !== undefined) {
+    const val = raw['maxMemoriesPerPrompt']
+    if (
+      typeof val !== 'number' ||
+      !Number.isInteger(val) ||
+      val < MEMORY_MIN_PER_PROMPT ||
+      val > MEMORY_MAX_PER_PROMPT
+    ) {
+      return {
+        ok: false,
+        message: `maxMemoriesPerPrompt must be an integer between ${MEMORY_MIN_PER_PROMPT} and ${MEMORY_MAX_PER_PROMPT}.`
+      }
+    }
+    out.maxMemoriesPerPrompt = val
+  }
+  return { ok: true, value: out }
+}
+
+export function validateListMemoryItemsRequest(
+  raw: unknown
+): ValidationResult<ListMemoryItemsRequest> {
+  if (raw === undefined) return { ok: true, value: {} }
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Memory list request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'category' && k !== 'search' && k !== 'limit' && k !== 'offset')) {
+    return { ok: false, message: 'Unexpected fields in listMemoryItems request.' }
+  }
+  const out: ListMemoryItemsRequest = {}
+  if (raw['category'] !== undefined) {
+    if (typeof raw['category'] !== 'string' || !ALLOWED_MEMORY_CATEGORIES.has(raw['category'])) {
+      return { ok: false, message: 'Invalid memory category filter.' }
+    }
+    out.category = raw['category']
+  }
+  if (raw['search'] !== undefined) {
+    if (typeof raw['search'] !== 'string' || raw['search'].length > MEMORY_MAX_SEARCH_CHARS) {
+      return { ok: false, message: 'Invalid memory search query.' }
+    }
+    out.search = raw['search'].trim()
+  }
+  if (raw['limit'] !== undefined) {
+    if (
+      typeof raw['limit'] !== 'number' ||
+      !Number.isInteger(raw['limit']) ||
+      raw['limit'] < 1 ||
+      raw['limit'] > 200
+    ) {
+      return { ok: false, message: 'limit must be an integer between 1 and 200.' }
+    }
+    out.limit = raw['limit']
+  }
+  if (raw['offset'] !== undefined) {
+    if (
+      typeof raw['offset'] !== 'number' ||
+      !Number.isInteger(raw['offset']) ||
+      raw['offset'] < 0 ||
+      raw['offset'] > 100000
+    ) {
+      return { ok: false, message: 'offset must be an integer between 0 and 100000.' }
+    }
+    out.offset = raw['offset']
+  }
+  return { ok: true, value: out }
+}
+
+export function validateListMemoryCandidatesRequest(
+  raw: unknown
+): ValidationResult<ListMemoryCandidatesRequest> {
+  if (raw === undefined) return { ok: true, value: {} }
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Candidate list request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'status' && k !== 'limit' && k !== 'offset')) {
+    return { ok: false, message: 'Unexpected fields in listMemoryCandidates request.' }
+  }
+  const out: ListMemoryCandidatesRequest = {}
+  if (raw['status'] !== undefined) {
+    if (
+      typeof raw['status'] !== 'string' ||
+      !ALLOWED_CANDIDATE_STATUSES.has(raw['status'] as MemoryCandidateStatus)
+    ) {
+      return { ok: false, message: 'Invalid candidate status.' }
+    }
+    out.status = raw['status'] as MemoryCandidateStatus
+  }
+  if (raw['limit'] !== undefined) {
+    if (
+      typeof raw['limit'] !== 'number' ||
+      !Number.isInteger(raw['limit']) ||
+      raw['limit'] < 1 ||
+      raw['limit'] > 200
+    ) {
+      return { ok: false, message: 'limit must be an integer between 1 and 200.' }
+    }
+    out.limit = raw['limit']
+  }
+  if (raw['offset'] !== undefined) {
+    if (
+      typeof raw['offset'] !== 'number' ||
+      !Number.isInteger(raw['offset']) ||
+      raw['offset'] < 0 ||
+      raw['offset'] > 100000
+    ) {
+      return { ok: false, message: 'offset must be an integer between 0 and 100000.' }
+    }
+    out.offset = raw['offset']
+  }
+  return { ok: true, value: out }
+}
+
+export function validateApproveMemoryCandidateRequest(
+  raw: unknown
+): ValidationResult<ApproveMemoryCandidateRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Approve candidate request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'candidateId' && k !== 'editedContent' && k !== 'category')) {
+    return { ok: false, message: 'Unexpected fields in approveCandidate request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(raw['candidateId'], 'candidateId', 128)
+  if (!idCheck.ok) return idCheck
+  const out: ApproveMemoryCandidateRequest = { candidateId: idCheck.value }
+  if (raw['editedContent'] !== undefined) {
+    const contentCheck = validateNonEmptyBoundedString(
+      raw['editedContent'],
+      'editedContent',
+      MEMORY_MAX_CONTENT_CHARS
+    )
+    if (!contentCheck.ok) return contentCheck
+    out.editedContent = contentCheck.value
+  }
+  if (raw['category'] !== undefined) {
+    if (typeof raw['category'] !== 'string' || !ALLOWED_MEMORY_CATEGORIES.has(raw['category'])) {
+      return { ok: false, message: 'Invalid memory category.' }
+    }
+    out.category = raw['category']
+  }
+  return { ok: true, value: out }
+}
+
+export function validateApproveMemoryCandidatesBatchRequest(
+  raw: unknown
+): ValidationResult<ApproveMemoryCandidatesBatchRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Batch approve request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'candidateIds')) {
+    return { ok: false, message: 'Unexpected fields in approveBatch request.' }
+  }
+  const ids = raw['candidateIds']
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 50) {
+    return { ok: false, message: 'candidateIds must be an array of 1..50 IDs.' }
+  }
+  const validated: string[] = []
+  for (const item of ids) {
+    const check = validateNonEmptyBoundedString(item, 'candidateId', 128)
+    if (!check.ok) return check
+    validated.push(check.value)
+  }
+  return { ok: true, value: { candidateIds: validated } }
+}
+
+export function validateRejectMemoryCandidateRequest(
+  raw: unknown
+): ValidationResult<RejectMemoryCandidateRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Reject candidate request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'candidateId')) {
+    return { ok: false, message: 'Unexpected fields in rejectCandidate request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(raw['candidateId'], 'candidateId', 128)
+  if (!idCheck.ok) return idCheck
+  return { ok: true, value: { candidateId: idCheck.value } }
+}
+
+export function validateUpdateMemoryItemRequest(
+  raw: unknown
+): ValidationResult<UpdateMemoryItemRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Update memory request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'id' && k !== 'content' && k !== 'category')) {
+    return { ok: false, message: 'Unexpected fields in updateMemoryItem request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(raw['id'], 'id', 128)
+  if (!idCheck.ok) return idCheck
+  const out: UpdateMemoryItemRequest = { id: idCheck.value }
+  if (raw['content'] !== undefined) {
+    const c = validateNonEmptyBoundedString(raw['content'], 'content', MEMORY_MAX_CONTENT_CHARS)
+    if (!c.ok) return c
+    out.content = c.value
+  }
+  if (raw['category'] !== undefined) {
+    if (typeof raw['category'] !== 'string' || !ALLOWED_MEMORY_CATEGORIES.has(raw['category'])) {
+      return { ok: false, message: 'Invalid memory category.' }
+    }
+    out.category = raw['category']
+  }
+  return { ok: true, value: out }
+}
+
+export function validateDeleteMemoryItemRequest(
+  raw: unknown
+): ValidationResult<DeleteMemoryItemRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Delete memory request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'id')) {
+    return { ok: false, message: 'Unexpected fields in deleteMemoryItem request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(raw['id'], 'id', 128)
+  if (!idCheck.ok) return idCheck
+  return { ok: true, value: { id: idCheck.value } }
+}
+
+export function validateExtractConversationMemoryRequest(
+  raw: unknown
+): ValidationResult<ExtractConversationMemoryRequest> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, message: 'Extract memory request must be a plain object.' }
+  }
+  const keys = Object.keys(raw)
+  if (keys.some((k) => k !== 'conversationId')) {
+    return { ok: false, message: 'Unexpected fields in extractConversation request.' }
+  }
+  const idCheck = validateNonEmptyBoundedString(raw['conversationId'], 'conversationId', 128)
+  if (!idCheck.ok) return idCheck
+  return { ok: true, value: { conversationId: idCheck.value } }
 }
 
 const ALLOWED_TRANSCRIPT_CORRECTION_KEYS = new Set(['enabled', 'model', 'timeoutMs', 'useLocalLlm'])

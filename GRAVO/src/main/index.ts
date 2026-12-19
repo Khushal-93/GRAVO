@@ -16,6 +16,7 @@ import { createBackendServices, type BackendServices } from './backend'
 import { loadMainEnvironment } from './backend/envLoader'
 import { registerIpcHandlers } from './backend/ipcRouter'
 import { createAppLogger } from './backend/logger'
+import { resolveDefaultDatabasePath } from './database/databaseConnection'
 import {
   evaluateMediaPermissionCheck,
   evaluateMediaPermissionRequest
@@ -187,7 +188,7 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.gravo.desktop')
 
   const logger = createAppLogger({ isDev: is.dev })
@@ -228,6 +229,7 @@ app.whenReady().then(() => {
     voiceChannelFactory: () => new MessageChannelMain(),
     voiceTtsModelDir: resolveDefaultTtsModelDir(app.getPath('appData')),
     voiceTtsCustomLexiconPath: resolveCustomTtsLexiconPath(),
+    databasePath: resolveDefaultDatabasePath(app.getPath('userData')),
     ttsWorkerFactory: () =>
       utilityProcess.fork(join(__dirname, './ttsWorker.js'), [], {
         serviceName: 'gravo-voice-tts'
@@ -266,10 +268,22 @@ app.whenReady().then(() => {
       if (mainWindowRef && !mainWindowRef.isDestroyed()) {
         mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.TTS_STREAM_COMPLETED, event)
       }
+    },
+    onMemoryUpdated: (event) => {
+      if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.webContents.send(GRAVO_VOICE_EVENT_CHANNELS.MEMORY_UPDATED, event)
+      }
     }
   })
 
   backendServicesRef = backendServices
+  if (backendServices.database) {
+    try {
+      await backendServices.database.initialize()
+    } catch (error) {
+      logger.error('database', 'Failed to initialize persistent storage at startup', { error })
+    }
+  }
   configureMediaPermissions(backendServices)
   registerIpcHandlers(ipcMain, backendServices)
 
@@ -282,6 +296,7 @@ app.whenReady().then(() => {
   // Warm up local Kokoro TTS UtilityProcess in the background without blocking startup.
   setTimeout(() => {
     void backendServices.tts.warmUp()
+    void backendServices.memory?.retryDeferredExtractions()
   }, 500)
 
   app.on('activate', () => {
@@ -292,11 +307,13 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   backendServicesRef?.voice.shutdown()
   backendServicesRef?.tts.shutdown()
+  void backendServicesRef?.database?.close()
 })
 
 app.on('window-all-closed', () => {
   backendServicesRef?.voice.shutdown()
   backendServicesRef?.tts.shutdown()
+  void backendServicesRef?.database?.close()
   if (process.platform !== 'darwin') {
     app.quit()
   }

@@ -1,3 +1,5 @@
+import { createDatabaseManager, type DatabaseManager } from '../database/databaseManager'
+import { createMemoryManager, type MemoryManager } from '../memory/memoryManager'
 import { createAppLogger, type AppLogger } from './logger'
 import {
   createMossProvider,
@@ -58,6 +60,8 @@ export interface BackendServices {
   tts: TtsSessionManager
   speechProviders: SpeechProviderRegistry
   transcriptCorrection: TranscriptCorrectionService
+  database: DatabaseManager | null
+  memory: MemoryManager | null
 }
 
 function createNoopChannel(): ChannelPairLike {
@@ -95,7 +99,11 @@ export function createBackendServices(deps: {
   onTtsStateChanged?: (event: TtsStateChangedEvent) => void
   onTtsAudioChunk?: (event: TtsStreamAudioChunkEvent) => void
   onTtsStreamCompleted?: (event: TtsStreamCompletedEvent) => void
+  onMemoryUpdated?: (event: { reason: string }) => void
   getSarvamApiKey?: () => string | undefined
+  databasePath?: string
+  databaseManager?: DatabaseManager
+  memoryManager?: MemoryManager
 }): BackendServices {
   const logger = deps.logger ?? createAppLogger({ isDev: deps.runtimeEnv.isDev })
   const mossProvider = createMossProvider({
@@ -125,7 +133,23 @@ export function createBackendServices(deps: {
     providerService: providers,
     processSnapshot: deps.processSnapshot
   })
-  const conversations = createConversationService(providerManager)
+  const database =
+    deps.databaseManager ??
+    (deps.databasePath ? createDatabaseManager({ dbPath: deps.databasePath, logger }) : null)
+  const memory =
+    deps.memoryManager ??
+    (database
+      ? createMemoryManager({
+          databaseManager: database,
+          logger,
+          onMemoryUpdated: deps.onMemoryUpdated
+        })
+      : null)
+  const conversations = createConversationService(providerManager, {
+    databaseManager: database ?? undefined,
+    memoryManager: memory ?? undefined,
+    logger
+  })
   const tasks = createTaskService()
   const config = createConfigService()
   let ttsManagerRef: TtsSessionManager | null = null
@@ -185,6 +209,8 @@ export function createBackendServices(deps: {
     voice,
     tts,
     speechProviders,
-    transcriptCorrection
+    transcriptCorrection,
+    database,
+    memory
   }
 }

@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react'
-import { ChevronDown, ChevronRight, Settings, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Settings } from 'lucide-react'
 import type {
   TtsSessionState,
   VoiceProcessingStage,
@@ -21,8 +21,9 @@ interface DashboardViewProps {
   isSubmittingPrompt: boolean
   pendingPrompt: string | null
   drafts: readonly LocalCommandDraft[]
+  isLoadingMessages?: boolean
   backendError: string | null
-  onClearHistory: () => Promise<void>
+  onNewConversation: () => Promise<void>
   onSubmitCommand: (text: string) => Promise<CommandSubmitOutcome>
   onToggleVoice: () => Promise<void>
   onStopVoice: () => Promise<void>
@@ -41,8 +42,9 @@ export function DashboardView({
   isSubmittingPrompt,
   pendingPrompt,
   drafts,
+  isLoadingMessages = false,
   backendError,
-  onClearHistory,
+  onNewConversation,
   onSubmitCommand,
   onToggleVoice,
   onStopVoice,
@@ -50,7 +52,7 @@ export function DashboardView({
   onNavigate
 }: DashboardViewProps): JSX.Element {
   const [previewCollapsed, setPreviewCollapsed] = useState(false)
-  const hasConversation = drafts.length > 0 || pendingPrompt !== null
+  const hasConversation = drafts.length > 0 || pendingPrompt !== null || isLoadingMessages
   const showPreview = hasConversation && !previewCollapsed
 
   return (
@@ -91,17 +93,15 @@ export function DashboardView({
               </button>
 
               <div className="ap-chat-preview-actions">
-                {drafts.length > 0 && (
-                  <button
-                    type="button"
-                    className="ap-link-btn"
-                    onClick={() => void onClearHistory()}
-                    title="Clear conversation history"
-                  >
-                    <Trash2 size={12} strokeWidth={1.6} />
-                    <span>Clear</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="ap-link-btn"
+                  onClick={() => void onNewConversation()}
+                  title="Start a new conversation"
+                >
+                  <Plus size={12} strokeWidth={1.6} />
+                  <span>New</span>
+                </button>
                 <button
                   type="button"
                   className="ap-link-btn"
@@ -113,9 +113,12 @@ export function DashboardView({
               </div>
             </div>
 
-            {!previewCollapsed && (
-              <ChatThread turns={drafts} pendingPrompt={pendingPrompt} compact />
-            )}
+            {!previewCollapsed &&
+              (isLoadingMessages ? (
+                <p className="ap-empty">Loading messages...</p>
+              ) : (
+                <ChatThread turns={drafts} pendingPrompt={pendingPrompt} compact />
+              ))}
           </div>
         )}
 

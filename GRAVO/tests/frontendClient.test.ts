@@ -11,6 +11,9 @@ import {
   type GravoBridgeApi,
   type GravoConfig,
   type IpcResult,
+  type PaginatedItems,
+  type PersistedConversation,
+  type PersistedMessage,
   type ProviderRegistryStatus,
   type SendPromptResponse,
   type SystemStatus,
@@ -95,6 +98,34 @@ function createSimulatedBridge(): GravoBridgeApi {
       sendPrompt: (req) =>
         handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_SEND_PROMPT](req) as Promise<
           IpcResult<SendPromptResponse>
+        >,
+      create: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_CREATE](req) as Promise<
+          IpcResult<PersistedConversation>
+        >,
+      list: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_LIST](req) as Promise<
+          IpcResult<PaginatedItems<PersistedConversation>>
+        >,
+      get: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_GET](req) as Promise<
+          IpcResult<PersistedConversation>
+        >,
+      getMessages: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_GET_MESSAGES](req) as Promise<
+          IpcResult<PaginatedItems<PersistedMessage>>
+        >,
+      rename: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_RENAME](req) as Promise<
+          IpcResult<PersistedConversation>
+        >,
+      archive: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_ARCHIVE](req) as Promise<
+          IpcResult<PersistedConversation>
+        >,
+      delete: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.CONVERSATIONS_DELETE](req) as Promise<
+          IpcResult<{ deleted: boolean }>
         >
     },
     tasks: {
@@ -179,6 +210,23 @@ function createSimulatedBridge(): GravoBridgeApi {
         handlers[GRAVO_IPC_CHANNELS.TRANSCRIPT_CORRECTION_UPDATE_SETTINGS](patch) as Promise<
           IpcResult<TranscriptCorrectionRuntimeStatus>
         >
+    },
+    memory: {
+      getSnapshot: () => handlers[GRAVO_IPC_CHANNELS.MEMORY_GET_SNAPSHOT]() as never,
+      updateSettings: (patch) =>
+        handlers[GRAVO_IPC_CHANNELS.MEMORY_UPDATE_SETTINGS](patch) as never,
+      listApproved: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_LIST_APPROVED](req) as never,
+      listCandidates: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_LIST_CANDIDATES](req) as never,
+      approveCandidate: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.MEMORY_APPROVE_CANDIDATE](req) as never,
+      approveBatch: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_APPROVE_BATCH](req) as never,
+      rejectCandidate: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_REJECT_CANDIDATE](req) as never,
+      updateItem: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_UPDATE_ITEM](req) as never,
+      deleteItem: (req) => handlers[GRAVO_IPC_CHANNELS.MEMORY_DELETE_ITEM](req) as never,
+      clearApproved: () => handlers[GRAVO_IPC_CHANNELS.MEMORY_CLEAR_APPROVED]() as never,
+      extractConversation: (req) =>
+        handlers[GRAVO_IPC_CHANNELS.MEMORY_EXTRACT_CONVERSATION](req) as never,
+      onUpdated: () => () => {}
     }
   }
 }

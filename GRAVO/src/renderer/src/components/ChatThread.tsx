@@ -32,11 +32,13 @@ export function ChatThread({
     >
       {chronologicalTurns.map((turn) => (
         <div key={turn.id} className="ap-chat-turn">
-          <div className="ap-chat-msg ap-chat-msg--user">
-            <div className="ap-chat-bubble ap-chat-bubble--user">
-              <p className="ap-chat-text">{turn.text}</p>
+          {turn.text && (
+            <div className="ap-chat-msg ap-chat-msg--user">
+              <div className="ap-chat-bubble ap-chat-bubble--user">
+                <p className="ap-chat-text">{turn.text}</p>
+              </div>
             </div>
-          </div>
+          )}
 
           {turn.replyText && (
             <div className="ap-chat-msg ap-chat-msg--assistant">

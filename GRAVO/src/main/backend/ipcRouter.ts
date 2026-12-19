@@ -9,7 +9,21 @@ import {
 import type { BackendServices } from './index'
 import type { PortLike } from './services/voiceSessionManager'
 import {
+  validateApproveMemoryCandidateRequest,
+  validateApproveMemoryCandidatesBatchRequest,
+  validateArchiveConversationRequest,
+  validateCreateConversationRequest,
   validateCreateTaskRequest,
+  validateDeleteConversationRequest,
+  validateDeleteMemoryItemRequest,
+  validateExtractConversationMemoryRequest,
+  validateGetConversationMessagesRequest,
+  validateGetConversationRequest,
+  validateListConversationsRequest,
+  validateListMemoryCandidatesRequest,
+  validateListMemoryItemsRequest,
+  validateRejectMemoryCandidateRequest,
+  validateRenameConversationRequest,
   validateReportTtsPlaybackStateRequest,
   validateReportVoiceDeviceStatusRequest,
   validateSaveDraftRequest,
@@ -21,6 +35,8 @@ import {
   validateStopVoiceSessionRequest,
   validateSynthesizeTtsChunkRequest,
   validateUpdateConfigRequest,
+  validateUpdateMemoryItemRequest,
+  validateUpdateMemorySettingsRequest,
   validateUpdateSpeechProviderSettingsRequest,
   validateUpdateTranscriptCorrectionSettingsRequest,
   validateUpdateTtsSettingsRequest
@@ -65,7 +81,8 @@ export function createIpcHandlers(
     voice,
     tts,
     speechProviders,
-    transcriptCorrection
+    transcriptCorrection,
+    memory
   } = services
 
   const wrap = (channel: GravoIpcChannel, fn: IpcHandlerFn): IpcHandlerFn => {
@@ -134,10 +151,120 @@ export function createIpcHandlers(
         }
         // Cancel any pending background voice turn before servicing an explicit user prompt.
         voice.cancelPendingTurn()
-        const outcome = await conversations.sendPrompt(validation.value.prompt)
+        const outcome = await conversations.sendPrompt(validation.value.prompt, {
+          conversationId: validation.value.conversationId
+        })
         if (!outcome.ok) {
           return errResult(outcome.error)
         }
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_CREATE]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_CREATE,
+      async (payload) => {
+        const validation = validateCreateConversationRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid createConversation payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.createConversation(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        logger.info('conversations', 'Conversation created', { conversationId: outcome.data.id })
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_LIST]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_LIST,
+      async (payload) => {
+        const validation = validateListConversationsRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid listConversations payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.listConversations(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_GET]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_GET,
+      async (payload) => {
+        const validation = validateGetConversationRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid getConversation payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.getConversation(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_GET_MESSAGES]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_GET_MESSAGES,
+      async (payload) => {
+        const validation = validateGetConversationMessagesRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid getMessages payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.getMessages(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_RENAME]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_RENAME,
+      async (payload) => {
+        const validation = validateRenameConversationRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid renameConversation payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.renameConversation(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        logger.info('conversations', 'Conversation renamed', { conversationId: outcome.data.id })
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_ARCHIVE]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_ARCHIVE,
+      async (payload) => {
+        const validation = validateArchiveConversationRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid archiveConversation payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.archiveConversation(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        logger.info('conversations', 'Conversation archive updated', {
+          conversationId: outcome.data.id,
+          archived: outcome.data.archivedAt !== null
+        })
+        return okResult(outcome.data)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.CONVERSATIONS_DELETE]: wrap(
+      GRAVO_IPC_CHANNELS.CONVERSATIONS_DELETE,
+      async (payload) => {
+        const validation = validateDeleteConversationRequest(payload)
+        if (!validation.ok) {
+          logger.warn('ipc', 'Invalid deleteConversation payload', { reason: validation.message })
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const outcome = await conversations.deleteConversation(validation.value)
+        if (!outcome.ok) return errResult(outcome.error)
+        logger.info('conversations', 'Conversation deleted', {
+          conversationId: validation.value.conversationId,
+          deleted: outcome.data.deleted
+        })
         return okResult(outcome.data)
       }
     ),
@@ -359,6 +486,170 @@ export function createIpcHandlers(
           modelAvailable: status.modelAvailable
         })
         return okResult(status)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_GET_SNAPSHOT]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_GET_SNAPSHOT,
+      async () => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        return okResult(await memory.getSnapshot())
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_UPDATE_SETTINGS]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_UPDATE_SETTINGS,
+      (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateUpdateMemorySettingsRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(memory.updateSettings(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_LIST_APPROVED]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_LIST_APPROVED,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateListMemoryItemsRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(await memory.listApprovedMemories(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_LIST_CANDIDATES]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_LIST_CANDIDATES,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateListMemoryCandidatesRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(await memory.listCandidates(validation.value))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_APPROVE_CANDIDATE]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_APPROVE_CANDIDATE,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateApproveMemoryCandidateRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const approved = await memory.approveCandidate(validation.value.candidateId, {
+          editedContent: validation.value.editedContent,
+          category: validation.value.category
+        })
+        if (!approved) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: 'Memory candidate not found.' })
+        }
+        return okResult(approved)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_APPROVE_BATCH]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_APPROVE_BATCH,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateApproveMemoryCandidatesBatchRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(await memory.approveCandidatesBatch(validation.value.candidateIds))
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_REJECT_CANDIDATE]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_REJECT_CANDIDATE,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateRejectMemoryCandidateRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const rejected = await memory.rejectCandidate(validation.value.candidateId)
+        if (!rejected) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: 'Memory candidate not found.' })
+        }
+        return okResult(rejected)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_UPDATE_ITEM]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_UPDATE_ITEM,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateUpdateMemoryItemRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        const updated = await memory.updateMemory(validation.value.id, {
+          content: validation.value.content,
+          category: validation.value.category
+        })
+        if (!updated) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: 'Memory item not found.' })
+        }
+        return okResult(updated)
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_DELETE_ITEM]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_DELETE_ITEM,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateDeleteMemoryItemRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult({ deleted: await memory.deleteMemory(validation.value.id) })
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_CLEAR_APPROVED]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_CLEAR_APPROVED,
+      async () => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        return okResult({ clearedCount: await memory.clearApprovedMemories() })
+      }
+    ),
+
+    [GRAVO_IPC_CHANNELS.MEMORY_EXTRACT_CONVERSATION]: wrap(
+      GRAVO_IPC_CHANNELS.MEMORY_EXTRACT_CONVERSATION,
+      async (payload) => {
+        if (!memory) {
+          return errResult({ code: 'INTERNAL_ERROR', message: 'Memory service is unavailable.' })
+        }
+        const validation = validateExtractConversationMemoryRequest(payload)
+        if (!validation.ok) {
+          return errResult({ code: 'INVALID_ARGUMENT', message: validation.message })
+        }
+        return okResult(await memory.extractConversationNow(validation.value.conversationId))
       }
     )
   }
