@@ -26,9 +26,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          # Use the PR head commit rather than GitHub's synthetic merge SHA.
-          # For push events, fall back to the triggering commit.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Use the source branch for pull requests; use the pushed ref on main.
+          ref: ${{ github.head_ref || github.ref }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
