@@ -24,7 +24,7 @@ jobs:
         working-directory: GRAVO
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           # Use the source branch for pull requests; use the pushed ref on main.
           ref: ${{ github.head_ref || github.ref }}
