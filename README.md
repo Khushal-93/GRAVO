@@ -2,16 +2,18 @@
 
 **A hybrid, voice-first autonomous desktop AI assistant for Windows 11.**
 
-> **Project Status:** Active Development — Complete engineering documentation (`docs/`) plus the Electron + React + TypeScript desktop UI and Phase 2 secure IPC backend foundation (`GRAVO/`) are implemented and verified. Voice Engine, Moss Inference, Ollama fallback, persistent storage, and Windows PC automation are planned in upcoming phases.
+> **Project Status:** Active Development — The Electron + React + TypeScript desktop app, secure IPC backend, Moss Inference provider routing, and local voice pipeline (microphone capture, Silero VAD, and Whisper STT) are implemented. TTS, persistent storage, and Windows PC automation remain subject to their respective implementation and validation milestones.
 
 ---
 
 ## Product Overview
 
-**GRAVO AI** is designed as an intelligent desktop operator for Windows 11 rather than a conventional chatbot. It combines an Apple-inspired monochrome desktop interface, real-time particle visualization, strict Electron security boundaries, and a modular local backend planned to integrate LiveKit voice orchestration, Moss Inference & semantic retrieval, Ollama offline fallback, and policy-gated Windows/browser automation.
+**GRAVO AI** is designed as an intelligent desktop operator for Windows 11 rather than a conventional chatbot. It combines an Apple-inspired monochrome desktop interface, real-time particle visualization, strict Electron security boundaries, and a modular backend with Moss Inference routing, Ollama fallback, a local voice worker, and planned policy-gated Windows/browser automation.
 
 ### Implemented Today (`GRAVO/`)
 
+- **Hybrid AI Provider Routing:** Moss Inference (`moss/fastlane-1`) integration with an Ollama fallback path.
+- **Local Voice Input:** Secure microphone capture, Silero VAD, audio framing/resampling, and local Whisper speech recognition through the voice worker.
 - **Electron Desktop Shell & Security:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP, navigation blocking, and frozen `window.gravo` preload bridge (`src/preload/index.ts`).
 - **Apple-Inspired Monochrome Interface:**
   - Full-screen `GRAVO` typography intro sequence with blur transition and `prefers-reduced-motion` support (`IntroSequence.tsx`).
@@ -20,13 +22,12 @@
 - **Phase 2 Secure IPC Backend Foundation:**
   - Typed IPC contracts (`src/shared/ipc.ts`) and strict runtime argument validation (`src/main/backend/validators.ts`).
   - Modular main-process services (`AppInfoService`, `ProviderService`, `SystemStatusService`, `ConversationService`, `TaskService`, `ConfigService`).
-  - Structured, secret-redacting logger (`src/main/backend/logger.ts`) and 10 passing automated tests (`tests/`).
+  - Structured, secret-redacting logger (`src/main/backend/logger.ts`) and automated unit/integration coverage under `tests/`.
 
 ### Planned Capabilities (`docs/`)
 
-- **Voice-First Interaction:** Wake-word activation, LiveKit Agents VAD, streaming STT/TTS, turn detection, and barge-in interruption.
-- **Moss Inference & Semantic Retrieval:** Mandatory cloud inference (`moss/fastlane-1`) and local-first `MossClient` semantic indexes.
-- **Hybrid Offline Fallback:** Local **Ollama** routing when offline or in local-only privacy mode.
+- **Expanded Voice Interaction:** Wake-word activation and streaming voice behavior beyond the implemented capture/VAD/STT pipeline.
+- **Semantic Retrieval:** Local-first `MossClient` semantic indexes and persistent retrieval workflows.
 - **Autonomous Task Runtime & PC Control:** Multi-step planning, verification, Python + Windows UI Automation, Playwright browser automation, and code-enforced human approval gates.
 
 ---
@@ -36,14 +37,14 @@
 ```mermaid
 flowchart LR
     UI["Electron Renderer (React + TS)"] <-->|"contextBridge (window.gravo) + Typed IPC"| Main["Electron Main Process & Backend Services"]
-    Main -.->|"Planned: Local WS / RPC"| Voice["Voice Worker (Python + LiveKit Agents)"]
-    Main -.->|"Planned: HTTPS"| Moss["Moss Inference & Semantic Indexes"]
-    Main -.->|"Planned: Local HTTP"| Ollama["Ollama Local Fallback"]
+    Main -->|"Implemented: UtilityProcess"| Voice["Local Voice Worker (Silero VAD + Whisper STT)"]
+    Main -->|"Implemented: Provider API"| Moss["Moss Inference"]
+    Main -->|"Implemented: Local API fallback"| Ollama["Ollama"]
     Main -.->|"Planned: Policy-Gated RPC"| PC["Desktop Worker (Python + Win UIA)"]
     Main -.->|"Planned: Policy-Gated RPC"| Browser["Browser Worker (Node.js + Playwright)"]
 ```
 
-*(Solid lines represent implemented Electron IPC boundaries; dashed lines represent planned subsystems documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).)*
+*(Solid lines represent implemented application integrations; dashed lines represent planned subsystems documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).)*
 
 ---
 
@@ -55,9 +56,10 @@ flowchart LR
 | Frontend | React 19 + TypeScript 5.9 + Tailwind CSS + Lucide | Implemented (`GRAVO/`) |
 | Build & Tooling | Electron-Vite 6 + PNPM | Implemented (`GRAVO/`) |
 | IPC & Backend Core | Typed Electron IPC + Node Main Services | Implemented (Phase 2) |
-| Voice Framework | LiveKit Agents | Planned (Phase 3 / [docs/VOICE_ENGINE.md](docs/VOICE_ENGINE.md)) |
-| Primary Cloud AI & Retrieval | Moss Inference (`moss/fastlane-1`, `MossClient`) | Planned ([docs/MOSS_INTEGRATION.md](docs/MOSS_INTEGRATION.md)) |
-| Local Fallback Inference | Ollama | Planned ([docs/MOSS_INTEGRATION.md](docs/MOSS_INTEGRATION.md)) |
+| Voice Input | Microphone capture + Silero VAD + Whisper STT | Implemented (local voice pipeline) |
+| Primary Cloud AI | Moss Inference (`moss/fastlane-1`) | Implemented (provider routing) |
+| Local Fallback Inference | Ollama | Implemented (fallback provider path) |
+| Semantic Retrieval | MossClient indexes | Planned ([docs/MOSS_INTEGRATION.md](docs/MOSS_INTEGRATION.md)) |
 | Desktop & Browser Automation | Python + Windows UIA / Playwright | Planned ([docs/PC_AUTOMATION.md](docs/PC_AUTOMATION.md)) |
 | Persistent Database | SQLite (default) / PostgreSQL (optional) | Planned ([docs/DATABASE.md](docs/DATABASE.md)) |
 
